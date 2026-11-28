@@ -33,3 +33,7 @@ vst_host_backend/venv/
 
 # Logs
 *.log
+
+# DATABEND online build (npm run build:web)
+web-dist/
+.wrangler/

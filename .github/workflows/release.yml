@@ -12,6 +12,9 @@ name: Release
 #
 # The release notes come from the tag message. spacekidlabs.com/download picks up the new
 # version, files and notes on its next build.
+#
+# DATABEND online (databend.spacekidlabs.com) is deployed separately, from every push to main
+# (Cloudflare Workers Builds, see wrangler.jsonc), from the same files as the desktop app.
 
 on:
   push:
