@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "electron": "^25.9.8",
-    "electron-builder": "^24.13.3"
+    "electron-builder": "^26.8.1"
   },
   "build": {
     "appId": "com.databend.app",
@@ -58,16 +58,17 @@
     "mac": {
       "target": [
         {
-          "target": "zip",
+          "target": "dmg",
           "arch": [
-            "x64",
-            "arm64"
+            "arm64",
+            "x64"
           ]
         }
       ],
       "icon": "build/icon.png",
-      "identity": null,
-      "hardenedRuntime": false
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "dmg": {
       "title": "Install DATABEND",

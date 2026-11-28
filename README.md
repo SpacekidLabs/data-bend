@@ -37,6 +37,23 @@ npm run build
 
 The packaged output is written to `dist/`.
 
+This builds `DATABEND-<version>-arm64.dmg` (Apple Silicon) and `DATABEND-<version>-x64.dmg` (Intel). The apps are ad-hoc signed, not notarized.
+
+### Release
+
+Pushing a version tag builds both .dmg files on GitHub Actions and publishes them as a GitHub Release (`.github/workflows/release.yml`):
+
+1. Set `version` in `package.json` and commit.
+2. Tag the commit with release notes in the tag message, one change per line, and push the tag:
+
+```bash
+git tag -a v1.2.0 -m "- Added ...
+- Fixed ..."
+git push origin v1.2.0
+```
+
+The tag must match the `package.json` version. The download page on [spacekidlabs.com](https://spacekidlabs.com/download) shows the latest release on its next build.
+
 ## Project Structure
 
 - `main.js`, `preload.js`: Electron shell and secure IPC bridge
