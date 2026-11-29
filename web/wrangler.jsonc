@@ -1,0 +1,14 @@
+// DATABEND online: Cloudflare Workers config. Serves web/web-dist/ (built by `npm run build:web` in web/)
+// at https://databend.spacekidlabs.com. Every push to main deploys it through Cloudflare Workers Builds,
+// with the build's root directory set to `web`.
+// The desktop app is the Rust app at the repo root; it is released separately.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "databend",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./web-dist"
+  },
+  "routes": [{ "pattern": "databend.spacekidlabs.com", "custom_domain": true }],
+  "workers_dev": true
+}

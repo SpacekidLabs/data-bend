@@ -8,8 +8,8 @@ node_modules/
 # Build output
 dist/
 /release/
-/build/*
-!/build/icon.png
+/web/build/*
+!/web/build/icon.png
 vst_host_juce/build/
 vst_host_juce/JUCE/
 *.dmg
@@ -34,6 +34,9 @@ vst_host_backend/venv/
 # Logs
 *.log
 
-# DATABEND online build (npm run build:web)
+# Rust build output
+/target/
+
+# DATABEND online build (cd web && npm run build:web)
 web-dist/
 .wrangler/

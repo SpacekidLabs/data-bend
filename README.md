@@ -1,85 +1,83 @@
 # DATABEND
 
-DATABEND is an experimental Electron desktop app for audio glitching, slicing, and wave-style processing. It loads local files, lets you work with transient slices and loop regions, and exports finished audio as WAV.
+DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 44 processors, and export WAV.
 
-It also runs in the browser: **[databend.spacekidlabs.com](https://databend.spacekidlabs.com)**. The online version and the desktop app are built from the same files in this repo.
+The desktop app is native Rust: egui for the interface, CPAL for playback, Symphonia for decoding and RustFFT for spectral processing. It loads no JavaScript, HTML, Electron or webview.
 
-## What It Does
+DATABEND also runs in the browser at **[databend.spacekidlabs.com](https://databend.spacekidlabs.com)**. That version is the original JavaScript app, kept in [`web/`](#databend-online-web).
 
-- Load audio from your computer
-- Edit waveforms with loop, slice, track, and history controls
-- Apply a wide set of glitch, spectral, granular, and wavelet-style processors
-- Export finished audio or drag clips into a DAW
-- Package the desktop app with Electron Builder
+## Run
 
-## Getting Started
-
-### Requirements
-
-- Node.js 18 or newer
-- npm
-
-### Install
+Needs a recent stable Rust (edition 2024).
 
 ```bash
-npm install
+cargo run --release
+# In a window instead of full screen:
+cargo run --release -- --windowed
+# Open a file on launch:
+cargo run --release -- --windowed /path/to/audio.wav
 ```
 
-### Run
+## Build the macOS app
 
 ```bash
-npm start
+./scripts/build-native-macos.sh
 ```
 
-### Package
+This writes `dist/DATABEND Rust.app` for the current CPU. It is ad-hoc signed, not notarized, so macOS asks you to allow it the first time (right-click → Open).
+
+## Using it
+
+The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the hidden multitrack, Destroy and slice-kit actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
+
+Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview.
+
+Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, track settings, selection and folder are.
+
+## Tests
 
 ```bash
-npm run build
+cargo test --locked --no-default-features
 ```
 
-The packaged output is written to `dist/`.
+The tests check the Rust DSP against 304 outputs captured from the original JavaScript (`tests/reference.json.gz`, `tests/transients.json.gz`). That's 302 numerical comparisons with an absolute tolerance of 0.000002 per sample, plus two random-scramble cases checked by sample preservation. They cover all five clustering algorithms, three segmentation modes, alternate wavelet bases, select options and parameter extremes. Transient positions are compared exactly at 22.05, 44.1, 48 and 96 kHz, and an inverse-transform oracle checks spectral rotation. Other tests cover the editor (undo/redo, region replacement, fades, recovery, mixdown, PCM16) and Audition on all 44 effects.
 
-This builds `DATABEND-<version>-arm64.dmg` (Apple Silicon) and `DATABEND-<version>-x64.dmg` (Intel). The apps are ad-hoc signed, not notarized.
-
-### Release
-
-Pushing a version tag builds both .dmg files on GitHub Actions and publishes them as a GitHub Release (`.github/workflows/release.yml`):
-
-1. Set `version` in `package.json` and commit.
-2. Tag the commit with release notes in the tag message, one change per line, and push the tag:
+To regenerate the fixtures from the JavaScript app (development only):
 
 ```bash
-git tag -a v1.2.0 -m "- Added ...
-- Fixed ..."
-git push origin v1.2.0
+node scripts/reference-fixtures.cjs
 ```
 
-The tag must match the `package.json` version. The download page on [spacekidlabs.com](https://spacekidlabs.com/download) shows the latest release on its next build.
+This evaluates the processors in `web/app.js` and rewrites `assets/processors.json` and the two fixture files.
 
-### DATABEND online
+### Compatibility notes
 
-The web version is built from the same `index.html`, `app.js`, styles and workers as the desktop app (`npm run build:web` copies them into `web-dist/`, using the file list in `package.json` `build.files` minus the Electron-only files). Every push to `main` deploys it to [databend.spacekidlabs.com](https://databend.spacekidlabs.com) through Cloudflare Workers Builds (`wrangler.jsonc`). So:
+- DSP uses f64 arithmetic and f32 storage, to match JavaScript Number / Float32Array rounding. Wavelet coefficients, PCM16 truncation, the 12× RMS gain cap, clipping and legacy zero-value defaults are kept.
+- Randomized effects stay random; a seeded generator makes tests reproducible. Waveset Scramble uses a native shuffle instead of V8's implementation-dependent random sort.
+- The original automation selectors were never connected to the processor options, so they stay inactive here. Melter's feedback control is also inactive, as in the original.
 
-- **Updates:** push to `main`, and the online version updates within a couple of minutes.
-- **Releases:** bump `version` and push a tag as above. The online version shows the new number (`/version.json`) as soon as the commit is on `main`, and the desktop `.dmg` files are published from the tag.
+## DATABEND online (`web/`)
 
-## Project Structure
+`web/` is the original JavaScript app (formerly the Electron desktop app, released up to v1.1.0). It's still live as DATABEND online, and it's the source for the test fixtures.
 
-- `main.js`, `preload.js`: Electron shell and secure IPC bridge
-- `app.js`: Main application logic
-- `index.html`, `styles.css`: Primary UI
-- `splash.html`, `splash-preload.js`: Launch splash screen
-- `*Worker.js`: Audio-processing workers
-- `build/icon.png`: App icon used by Electron
-- `waveset-k-means-quantizer/`: Separate audio-analysis prototype
-- `scripts/build-web.mjs`, `wrangler.jsonc`: DATABEND online build and hosting
+```bash
+cd web
+npm run build:web   # writes web/web-dist/
+```
 
-## Repo Hygiene
+Every push to `main` deploys it to [databend.spacekidlabs.com](https://databend.spacekidlabs.com) through Cloudflare Workers Builds, with the build's root directory set to `web` (`web/wrangler.jsonc`).
 
-- Generated folders such as `dist/`, `node_modules/`, and local virtual environments are ignored.
-- The repository keeps the source tree and packaging inputs only, so the Git history stays readable.
-- The retired VST host experiment has been removed from the published project tree.
+The Electron shell (`main.js`, `preload.js`, the splash screen) is still in `web/` but is no longer released. `web/waveset-k-means-quantizer/` is an older, separate analysis prototype.
 
-## Status
+## Project structure
 
-This project is experimental, but the repository is maintained in a clean, publishable state for GitHub.
+- `src/`: the Rust app (`dsp/` holds the processors)
+- `tests/`: parity, editor and Audition tests, with the captured fixtures
+- `assets/`: fonts, icon and the processor catalog
+- `scripts/build-native-macos.sh`: builds the `.app`
+- `scripts/reference-fixtures.cjs`: regenerates the fixtures from `web/app.js`
+- `web/`: DATABEND online (JavaScript)
+
+## License
+
+ISC. See [LICENSE](LICENSE).

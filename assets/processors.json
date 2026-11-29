@@ -1,0 +1,1243 @@
+[
+  {
+    "id": "bitcrush",
+    "label": "BitCrush",
+    "category": "Degradation & Distortion",
+    "title": "Bitcrush",
+    "controls": {
+      "bits": {
+        "label": "Bit Depth",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 8
+      }
+    }
+  },
+  {
+    "id": "fold",
+    "label": "Fold",
+    "category": "Degradation & Distortion",
+    "title": "Wavefolder",
+    "controls": {
+      "gain": {
+        "label": "Gain",
+        "min": 1,
+        "max": 50,
+        "step": 1,
+        "defaultValue": 10
+      },
+      "folds": {
+        "label": "Folds",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 5
+      }
+    }
+  },
+  {
+    "id": "warp",
+    "label": "Bit Warp",
+    "category": "Degradation & Distortion",
+    "title": "Bit Warp",
+    "controls": {
+      "warp": {
+        "label": "Warp",
+        "min": 1,
+        "max": 20,
+        "step": 0.1,
+        "defaultValue": 10
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1
+      }
+    }
+  },
+  {
+    "id": "shredder",
+    "label": "Shredder",
+    "category": "Degradation & Distortion",
+    "title": "Shredder",
+    "controls": {
+      "sliceDiv": {
+        "label": "Slice Divisor",
+        "min": 4,
+        "max": 64,
+        "step": 4,
+        "defaultValue": 16
+      },
+      "reps": {
+        "label": "Repetitions",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 4
+      },
+      "chance": {
+        "label": "Chance",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "muLaw",
+    "label": "μ-Law Glitch",
+    "category": "Degradation & Distortion",
+    "title": "μ-Law Glitch",
+    "controls": {
+      "mask": {
+        "label": "Bitmask (XOR)",
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "defaultValue": 42
+      },
+      "noiseChance": {
+        "label": "Glitch Chance",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.25
+      }
+    }
+  },
+  {
+    "id": "bytebeat",
+    "label": "Bytebeat Shaper",
+    "category": "Degradation & Distortion",
+    "title": "Bytebeat Shaper",
+    "controls": {
+      "mode": {
+        "type": "select",
+        "label": "Equation Mode",
+        "options": [
+          {
+            "value": "xor",
+            "label": "Logic XOR (v ^ t)"
+          },
+          {
+            "value": "rhythm",
+            "label": "Rhythm Split ((t >> 8) | t)"
+          },
+          {
+            "value": "fractal",
+            "label": "Fractal ((v & t) | (v >> 4))"
+          },
+          {
+            "value": "mod",
+            "label": "Modular Sweep ((v * t) % 32768)"
+          }
+        ]
+      },
+      "shift": {
+        "label": "Bit Shift Amount",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 8
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "cheby",
+    "label": "Chebyshev",
+    "category": "Degradation & Distortion",
+    "title": "Chebyshev",
+    "controls": {
+      "order": {
+        "label": "Order",
+        "min": 2,
+        "max": 32,
+        "step": 1,
+        "defaultValue": 8
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "wsRepeat",
+    "label": "Ws Repeat",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Repeat",
+    "controls": {
+      "repeats": {
+        "label": "Repeats",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 3
+      }
+    }
+  },
+  {
+    "id": "wsOmit",
+    "label": "Ws Omit",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Omit",
+    "controls": {
+      "step": {
+        "label": "Omit Step",
+        "min": 2,
+        "max": 8,
+        "step": 1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "wsReverse",
+    "label": "Ws Reverse",
+    "category": "Degradation & Distortion",
+    "title": "Ws Reverse",
+    "controls": {}
+  },
+  {
+    "id": "wsScramble",
+    "label": "Ws Scramble",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Scramble",
+    "controls": {
+      "chunkSize": {
+        "label": "Chunk Size",
+        "min": 1,
+        "max": 32,
+        "step": 1,
+        "defaultValue": 8
+      }
+    }
+  },
+  {
+    "id": "wsMultiply",
+    "label": "Ws Multiply",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Multiply",
+    "controls": {
+      "factor": {
+        "label": "Multiply Factor",
+        "min": 2,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "wsDivide",
+    "label": "Ws Divide",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Divide",
+    "controls": {
+      "factor": {
+        "label": "Divide Factor",
+        "min": 2,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "wsAverage",
+    "label": "Ws Average",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Average",
+    "controls": {
+      "groupSize": {
+        "label": "Group Size",
+        "min": 2,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "wsFilter",
+    "label": "Ws Filter",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Length Filter",
+    "controls": {
+      "minLength": {
+        "label": "Min Length (smps)",
+        "min": 1,
+        "max": 500,
+        "step": 1,
+        "defaultValue": 10
+      },
+      "maxLength": {
+        "label": "Max Length (smps)",
+        "min": 10,
+        "max": 8000,
+        "step": 10,
+        "defaultValue": 2000
+      }
+    }
+  },
+  {
+    "id": "wsClip",
+    "label": "Ws Clip",
+    "category": "Degradation & Distortion",
+    "title": "Waveset Amplitude Gate",
+    "controls": {
+      "threshold": {
+        "label": "Threshold",
+        "min": 0.01,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "reverse",
+    "label": "Reverse",
+    "category": "Time & Modulation",
+    "title": "Reverse",
+    "controls": {}
+  },
+  {
+    "id": "ring",
+    "label": "Ring Mod",
+    "category": "Time & Modulation",
+    "title": "Ring Modulator",
+    "controls": {
+      "freq": {
+        "label": "Freq (Hz)",
+        "min": 20,
+        "max": 5000,
+        "step": 1,
+        "defaultValue": 440
+      },
+      "modDepth": {
+        "label": "Mod Depth",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      },
+      "modRate": {
+        "label": "Mod Rate (Hz)",
+        "min": 0.1,
+        "max": 20,
+        "step": 0.1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "comb",
+    "label": "Feedback",
+    "category": "Time & Modulation",
+    "title": "Feedback Comb",
+    "controls": {
+      "freq": {
+        "label": "Freq (Hz)",
+        "min": 30,
+        "max": 4000,
+        "step": 1,
+        "defaultValue": 150
+      },
+      "feedback": {
+        "label": "Feedback",
+        "min": 0.1,
+        "max": 0.99,
+        "step": 0.01,
+        "defaultValue": 0.85
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "tapeStop",
+    "label": "Tape Stop",
+    "category": "Time & Modulation",
+    "title": "Tape Stop",
+    "controls": {
+      "duration": {
+        "label": "Duration (s)",
+        "min": 0.1,
+        "max": 5,
+        "step": 0.1,
+        "defaultValue": 1
+      },
+      "curve": {
+        "label": "Curve",
+        "min": 0.2,
+        "max": 5,
+        "step": 0.1,
+        "defaultValue": 2
+      }
+    }
+  },
+  {
+    "id": "melter",
+    "label": "Melter",
+    "category": "Time & Modulation",
+    "title": "Melter",
+    "controls": {
+      "chunkSize": {
+        "label": "Chunk Size",
+        "min": 4,
+        "max": 256,
+        "step": 4,
+        "defaultValue": 32
+      },
+      "feedback": {
+        "label": "Feedback",
+        "min": 0,
+        "max": 0.99,
+        "step": 0.01,
+        "defaultValue": 0.8
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "phaser",
+    "label": "Phaser",
+    "category": "Time & Modulation",
+    "title": "Phaser",
+    "controls": {
+      "rate": {
+        "label": "Rate (Hz)",
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "defaultValue": 1
+      },
+      "depth": {
+        "label": "Depth",
+        "min": 0.1,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.7
+      },
+      "feedback": {
+        "label": "Feedback",
+        "min": 0,
+        "max": 0.9,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "delay",
+    "label": "Delay",
+    "category": "Time & Modulation",
+    "title": "Delay",
+    "controls": {
+      "time": {
+        "label": "Time (ms)",
+        "min": 10,
+        "max": 2000,
+        "step": 1,
+        "defaultValue": 250
+      },
+      "feedback": {
+        "label": "Feedback",
+        "min": 0,
+        "max": 0.9,
+        "step": 0.01,
+        "defaultValue": 0.5
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "reverb",
+    "label": "Reverb",
+    "category": "Time & Modulation",
+    "title": "Reverb",
+    "controls": {
+      "roomSize": {
+        "label": "Room Size",
+        "min": 0.1,
+        "max": 0.99,
+        "step": 0.01,
+        "defaultValue": 0.7
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.4
+      }
+    }
+  },
+  {
+    "id": "shimmerDelay",
+    "label": "Shimmer Delay",
+    "category": "Time & Modulation",
+    "title": "Shimmer Delay",
+    "controls": {
+      "time": {
+        "label": "Delay Time (ms)",
+        "min": 50,
+        "max": 1000,
+        "step": 10,
+        "defaultValue": 300
+      },
+      "pitchShift": {
+        "label": "Pitch Shift (Semitones)",
+        "min": -12,
+        "max": 12,
+        "step": 1,
+        "defaultValue": 7
+      },
+      "feedback": {
+        "label": "Feedback",
+        "min": 0,
+        "max": 0.95,
+        "step": 0.01,
+        "defaultValue": 0.6
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "phaseScramble",
+    "label": "Phase Scramble",
+    "category": "Time & Modulation",
+    "title": "Phase Scrambler",
+    "controls": {
+      "stages": {
+        "label": "Filter Cascade Stages",
+        "min": 2,
+        "max": 12,
+        "step": 1,
+        "defaultValue": 6
+      },
+      "gain": {
+        "label": "Feedback Gain (g)",
+        "min": 0.05,
+        "max": 0.95,
+        "step": 0.01,
+        "defaultValue": 0.65
+      },
+      "stretch": {
+        "label": "Delay Line Multiplier",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "defaultValue": 4
+      }
+    }
+  },
+  {
+    "id": "selfFm",
+    "label": "Self-FM Mod",
+    "category": "Time & Modulation",
+    "title": "Self-FM Modulator",
+    "controls": {
+      "index": {
+        "label": "Modulation Index",
+        "min": 0.1,
+        "max": 20,
+        "step": 0.1,
+        "defaultValue": 5
+      },
+      "feedback": {
+        "label": "Feedback Amount",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.35
+      },
+      "derivative": {
+        "type": "select",
+        "label": "Slope Modulate",
+        "options": [
+          {
+            "value": "yes",
+            "label": "Slope (High pass)"
+          },
+          {
+            "value": "no",
+            "label": "Direct Amplitude"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "chaosMap",
+    "label": "Logistic Chaos",
+    "category": "Time & Modulation",
+    "title": "Logistic Chaos Map",
+    "controls": {
+      "r": {
+        "label": "Chaos (r)",
+        "min": 3.5,
+        "max": 4,
+        "step": 0.01,
+        "defaultValue": 3.8
+      },
+      "iterations": {
+        "label": "Iterations",
+        "min": 1,
+        "max": 8,
+        "step": 1,
+        "defaultValue": 3
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "karplus",
+    "label": "Karplus-Strong",
+    "category": "Time & Modulation",
+    "title": "Karplus-Strong Resonator",
+    "controls": {
+      "pitch": {
+        "label": "Pitch (Hz)",
+        "min": 40,
+        "max": 1000,
+        "step": 1,
+        "defaultValue": 110
+      },
+      "decay": {
+        "label": "Resonance / Decay",
+        "min": 0.5,
+        "max": 0.99,
+        "step": 0.01,
+        "defaultValue": 0.95
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.6
+      }
+    }
+  },
+  {
+    "id": "granStretch",
+    "label": "Granular Stretch",
+    "category": "Time & Modulation",
+    "title": "Granular Time-Stretch",
+    "controls": {
+      "stretchFactor": {
+        "label": "Stretch Factor",
+        "min": 1.5,
+        "max": 10,
+        "step": 0.1,
+        "defaultValue": 2
+      },
+      "grainSize": {
+        "label": "Grain Size (ms)",
+        "min": 10,
+        "max": 200,
+        "step": 1,
+        "defaultValue": 50
+      }
+    }
+  },
+  {
+    "id": "granPitch",
+    "label": "Granular Pitch",
+    "category": "Time & Modulation",
+    "title": "Granular Pitch-Shift",
+    "controls": {
+      "pitchShift": {
+        "label": "Pitch (Semitones)",
+        "min": -24,
+        "max": 24,
+        "step": 1,
+        "defaultValue": -12
+      },
+      "grainSize": {
+        "label": "Grain Size (ms)",
+        "min": 10,
+        "max": 200,
+        "step": 1,
+        "defaultValue": 50
+      }
+    }
+  },
+  {
+    "id": "granFreeze",
+    "label": "Granular Freeze",
+    "category": "Time & Modulation",
+    "title": "Granular Spectral Freeze",
+    "controls": {
+      "freezeSize": {
+        "label": "Freeze Size (ms)",
+        "min": 10,
+        "max": 500,
+        "step": 1,
+        "defaultValue": 100
+      },
+      "jitter": {
+        "label": "Jitter (%)",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "defaultValue": 15
+      }
+    }
+  },
+  {
+    "id": "smear",
+    "label": "Spectral Smear",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Smear",
+    "controls": {
+      "windowSize": {
+        "label": "Window Size",
+        "min": 256,
+        "max": 4096,
+        "step": 128,
+        "defaultValue": 1024
+      },
+      "jitter": {
+        "label": "Jitter",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      },
+      "mix": {
+        "label": "Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.7
+      }
+    }
+  },
+  {
+    "id": "filter",
+    "label": "Filter",
+    "category": "Spectral & Spatial",
+    "title": "Filter",
+    "controls": {
+      "type": {
+        "label": "Type (1=LP,-1=HP)",
+        "min": -1,
+        "max": 1,
+        "step": 2,
+        "defaultValue": 1
+      },
+      "freq": {
+        "label": "Freq (Hz)",
+        "min": 50,
+        "max": 15000,
+        "step": 10,
+        "defaultValue": 2000
+      },
+      "q": {
+        "label": "Q",
+        "min": 0.1,
+        "max": 30,
+        "step": 0.1,
+        "defaultValue": 1
+      }
+    }
+  },
+  {
+    "id": "formantFilter",
+    "label": "Formant Vowel",
+    "category": "Spectral & Spatial",
+    "title": "Formant Vowel Filter",
+    "controls": {
+      "vowel": {
+        "type": "select",
+        "label": "Vowel Formant",
+        "options": [
+          {
+            "value": "A",
+            "label": "A (Father)"
+          },
+          {
+            "value": "E",
+            "label": "E (Red)"
+          },
+          {
+            "value": "I",
+            "label": "I (See)"
+          },
+          {
+            "value": "O",
+            "label": "O (Over)"
+          },
+          {
+            "value": "U",
+            "label": "U (Blue)"
+          }
+        ]
+      },
+      "resonance": {
+        "label": "Filter Resonance (Q)",
+        "min": 2,
+        "max": 25,
+        "step": 1,
+        "defaultValue": 10
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.7
+      }
+    }
+  },
+  {
+    "id": "spectralRotator",
+    "label": "Spectral Rotator",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Rotator",
+    "controls": {}
+  },
+  {
+    "id": "waveletChaos",
+    "label": "Chaos Engine",
+    "category": "Wavelet Architecture",
+    "title": "Wavelet Chaos Engine",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "dropout": {
+        "label": "Dropout",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.1
+      },
+      "phase": {
+        "label": "Phase Corruption",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.2
+      },
+      "shuffle": {
+        "label": "Packet Shuffle",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "scaleCorruptor",
+    "label": "Scale Corruptor",
+    "category": "Wavelet Architecture",
+    "title": "Scale-Subband Corruptor",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "dropout": {
+        "label": "Subband Dropout",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.1
+      },
+      "quantize": {
+        "label": "Quantize Bits",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 6
+      },
+      "jitter": {
+        "label": "Scale Jitter",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.2
+      }
+    }
+  },
+  {
+    "id": "waveletTreeDisruptor",
+    "label": "Tree Disruptor",
+    "category": "Wavelet Architecture",
+    "title": "Wavelet Tree Disruptor",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "prune": {
+        "label": "Pruning Threshold",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.05
+      },
+      "smear": {
+        "label": "Coefficient Smear",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.5
+      }
+    }
+  },
+  {
+    "id": "waveletChrono",
+    "label": "Chrono-Split",
+    "category": "Wavelet Architecture",
+    "title": "Wavelet Chrono-Split",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "level": {
+        "label": "Target Level",
+        "min": 1,
+        "max": 8,
+        "step": 1,
+        "defaultValue": 2
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "defaultValue": 1
+      }
+    }
+  },
+  {
+    "id": "waveletFold",
+    "label": "Band-Folder",
+    "category": "Wavelet Architecture",
+    "title": "Wavelet Band-Folder",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "level": {
+        "label": "Target Level",
+        "min": 1,
+        "max": 8,
+        "step": 1,
+        "defaultValue": 3
+      },
+      "gain": {
+        "label": "Fold Gain",
+        "min": 1,
+        "max": 20,
+        "step": 0.1,
+        "defaultValue": 5
+      },
+      "folds": {
+        "label": "Max Folds",
+        "min": 1,
+        "max": 8,
+        "step": 1,
+        "defaultValue": 3
+      }
+    }
+  },
+  {
+    "id": "waveletQuant",
+    "label": "Resolution Split",
+    "category": "Wavelet Architecture",
+    "title": "Wavelet Resolution Split",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "target": {
+        "label": "Target Band (1=Highs, 0=Lows)",
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "defaultValue": 0
+      },
+      "bits": {
+        "label": "Bit Depth",
+        "min": 2,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 4
+      }
+    }
+  },
+  {
+    "id": "entropyGlitch",
+    "label": "Entropy Injector",
+    "category": "Wavelet Architecture",
+    "title": "Entropy Glitch Injector",
+    "controls": {
+      "basis": {
+        "type": "select",
+        "label": "Wavelet Basis",
+        "options": [
+          {
+            "value": "haar",
+            "label": "Haar (Blocky)"
+          },
+          {
+            "value": "db4",
+            "label": "Daubechies-4"
+          },
+          {
+            "value": "db8",
+            "label": "Daubechies-8"
+          },
+          {
+            "value": "sine",
+            "label": "Sine-Basis (Tonal)"
+          }
+        ]
+      },
+      "flip": {
+        "label": "Coefficient Flip",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.1
+      },
+      "entropy": {
+        "label": "Entropy Injection",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.05
+      }
+    }
+  },
+  {
+    "id": "wavesetKMeans",
+    "label": "Waveset K-Means",
+    "category": "Wavelet Architecture",
+    "title": "Waveset K-Means Quantizer",
+    "controls": {
+      "segmentation": {
+        "type": "select",
+        "label": "Segmentation",
+        "options": [
+          {
+            "value": "WAVESET",
+            "label": "Wavesets (Zero-Crossings)"
+          },
+          {
+            "value": "FFT",
+            "label": "FFT Windows"
+          },
+          {
+            "value": "DWT",
+            "label": "Wavelet Windows"
+          }
+        ],
+        "defaultValue": "WAVESET"
+      },
+      "clustering": {
+        "type": "select",
+        "label": "Clustering Algorithm",
+        "options": [
+          {
+            "value": "KMEANS",
+            "label": "K-Means++"
+          },
+          {
+            "value": "FCM",
+            "label": "Fuzzy C-Means"
+          },
+          {
+            "value": "BIRCH",
+            "label": "BIRCH (Fast)"
+          },
+          {
+            "value": "OPTICS",
+            "label": "OPTICS (Density)"
+          },
+          {
+            "value": "SPECTRAL",
+            "label": "Spectral Approximation"
+          }
+        ],
+        "defaultValue": "KMEANS"
+      },
+      "clustersPerSecond": {
+        "label": "Clusters per Sec",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 8
+      },
+      "featureWeight": {
+        "label": "Feature Weight",
+        "min": 0,
+        "max": 2,
+        "step": 0.1,
+        "defaultValue": 1
+      }
+    }
+  }
+]

@@ -1,0 +1,36 @@
+[package]
+name = "databend"
+version = "2.0.0"
+edition = "2024"
+license = "ISC"
+description = "Native Rust DATABEND audio editor"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:eframe", "dep:cpal", "dep:rfd", "dep:symphonia", "dep:image"]
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rustfft = "6.4"
+eframe = { version = "=0.31.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland"], optional = true }
+cpal = { version = "=0.15.3", optional = true }
+rfd = { version = "=0.15.4", optional = true }
+symphonia = { version = "0.5.5", features = ["all"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[[bin]]
+name = "databend"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc = "0.2.7"
+cocoa = "0.24.1"
+raw-window-handle = "0.6"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
+
+[dev-dependencies]
+flate2 = "1"

@@ -6,13 +6,13 @@ Thanks for helping improve DATABEND.
 
 - Keep changes focused and easy to review.
 - Update the README when behavior or setup changes.
-- Avoid committing generated output such as `dist/`, `node_modules/`, or local virtual environments.
+- Avoid committing generated output such as `target/`, `dist/`, `web/web-dist/` or `node_modules/`.
 
 ## Suggested Workflow
 
 1. Create a branch for your change.
 2. Make the smallest useful edit.
-3. Verify the app still runs locally.
+3. Run `cargo test --locked --no-default-features` and check the app still runs (`cargo run --release`).
 4. Open a pull request with a short summary of what changed.
 
 ## Notes
