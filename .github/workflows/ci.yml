@@ -7,15 +7,18 @@ on:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      # The DSP, editor and parity tests don't need the desktop UI or audio device.
+      # DSP, editor and parity tests; they don't need the desktop UI or an audio device.
       - run: cargo test --locked --no-default-features
+      # The full desktop app (egui, CPAL, Symphonia) still compiles.
+      - run: cargo check --locked
 
   web:
     runs-on: ubuntu-latest

@@ -27,6 +27,23 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin   # once
 
 This writes a universal `dist/DATABEND.app` (Apple Silicon + Intel, macOS 11 or later) and `dist/DATABEND-<version>-universal.dmg`. The version comes from `Cargo.toml`. The app is ad-hoc signed, not notarized, so macOS asks you to allow it the first time (right-click → Open). It uses the same bundle ID as the Electron app, so installing it replaces v1.x.
 
+## Release
+
+Pushing a version tag builds the universal DMG on GitHub Actions and attaches it to a **draft** GitHub Release (`.github/workflows/release.yml`):
+
+1. Set `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and commit.
+2. Tag the commit, with the release notes in the tag message (one change per line), and push the tag:
+
+   ```bash
+   git tag -a v2.1.0 -m "- Added ...
+   - Fixed ..."
+   git push origin v2.1.0
+   ```
+
+3. Check the draft under Releases on GitHub and press **Publish**.
+
+The tag has to match the `Cargo.toml` version. [spacekidlabs.com/download](https://spacekidlabs.com/download) only sees published releases, so it switches to the new version on its next build after step 3.
+
 ## Using it
 
 The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the hidden multitrack, Destroy and slice-kit actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
