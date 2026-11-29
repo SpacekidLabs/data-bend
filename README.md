@@ -21,10 +21,11 @@ cargo run --release -- --windowed /path/to/audio.wav
 ## Build the macOS app
 
 ```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin   # once
 ./scripts/build-native-macos.sh
 ```
 
-This writes `dist/DATABEND Rust.app` for the current CPU. It is ad-hoc signed, not notarized, so macOS asks you to allow it the first time (right-click → Open).
+This writes a universal `dist/DATABEND.app` (Apple Silicon + Intel, macOS 11 or later) and `dist/DATABEND-<version>-universal.dmg`. The version comes from `Cargo.toml`. The app is ad-hoc signed, not notarized, so macOS asks you to allow it the first time (right-click → Open). It uses the same bundle ID as the Electron app, so installing it replaces v1.x.
 
 ## Using it
 
@@ -74,7 +75,7 @@ The Electron shell (`main.js`, `preload.js`, the splash screen) is still in `web
 - `src/`: the Rust app (`dsp/` holds the processors)
 - `tests/`: parity, editor and Audition tests, with the captured fixtures
 - `assets/`: fonts, icon and the processor catalog
-- `scripts/build-native-macos.sh`: builds the `.app`
+- `scripts/build-native-macos.sh`: builds the universal `.app` and `.dmg`
 - `scripts/reference-fixtures.cjs`: regenerates the fixtures from `web/app.js`
 - `web/`: DATABEND online (JavaScript)
 
