@@ -452,10 +452,7 @@ impl Databend {
     }
     fn open_file(&mut self, ctx: &egui::Context) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter(
-                "Audio Files",
-                &["wav", "mp3", "ogg", "flac", "aac", "m4a", "mpeg"],
-            )
+            .add_filter("Audio Files", crate::audio::EXTENSIONS)
             .pick_file()
         {
             self.load(path, false, ctx);
@@ -623,13 +620,7 @@ impl Databend {
                 entries
                     .filter_map(Result::ok)
                     .map(|e| e.path())
-                    .filter(|p| {
-                        p.is_file()
-                            && p.extension().is_some_and(|e| {
-                                ["wav", "mp3", "ogg", "flac", "aac", "m4a", "mpeg"]
-                                    .contains(&e.to_string_lossy().to_lowercase().as_str())
-                            })
-                    })
+                    .filter(|p| p.is_file() && crate::audio::is_audio(p))
                     .collect()
             })
             .unwrap_or_default();

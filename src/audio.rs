@@ -11,6 +11,15 @@ use symphonia::core::{
     io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
 };
 
+/// Extensions shown in the file picker and the Sample Browser.
+pub const EXTENSIONS: &[&str] = &[
+    "wav", "aif", "aiff", "mp3", "ogg", "flac", "aac", "m4a", "mpeg",
+];
+pub fn is_audio(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
 pub fn decode(path: &Path, target_rate: u32) -> Result<Vec<f32>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut hint = Hint::new();
@@ -283,6 +292,42 @@ impl Audio {
 mod tests {
     use super::*;
 
+    fn aiff(bits: u16, values: &[i32]) -> Vec<u8> {
+        let bytes = bits as usize / 8;
+        let mut data = vec![];
+        for v in values {
+            data.extend_from_slice(&v.to_be_bytes()[4 - bytes..]);
+        }
+        let mut out = b"FORM".to_vec();
+        out.extend((46 + data.len() as u32).to_be_bytes());
+        out.extend(b"AIFFCOMM\0\0\0\x12\0\x01");
+        out.extend((values.len() as u32).to_be_bytes());
+        out.extend(bits.to_be_bytes());
+        out.extend([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0]); // 48000 as an 80-bit float
+        out.extend(b"SSND");
+        out.extend((8 + data.len() as u32).to_be_bytes());
+        out.extend([0; 8]);
+        out.extend(data);
+        out
+    }
+    #[test]
+    fn aiff_files_are_listed_and_load() {
+        let dir = std::env::temp_dir().join(format!("databend-aiff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, bits, full) in [("a.aif", 16, 1 << 15), ("b.AIFF", 24, 1 << 23)] {
+            let path = dir.join(file);
+            assert!(is_audio(&path));
+            let values: Vec<i32> = (0..2000).map(|i| (i - 1000) * (full / 1000)).collect();
+            std::fs::write(&path, aiff(bits, &values)).unwrap();
+            let audio = decode(&path, 48000).unwrap();
+            assert_eq!(audio.len(), 2000, "{file}");
+            for (x, v) in audio.iter().zip(&values) {
+                assert!((x - *v as f32 / full as f32).abs() < 1e-6, "{file}");
+            }
+        }
+        assert!(!is_audio(Path::new("notes.txt")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
     fn playback(samples: Vec<f32>, source_rate: u32) -> Playback {
         let end = samples.len();
         Playback {
