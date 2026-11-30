@@ -62,17 +62,17 @@ Recovery data is saved to `~/Library/Application Support/DATABEND/`: the state i
 cargo test --locked --no-default-features
 ```
 
-The tests check the Rust DSP against 304 outputs captured from the original JavaScript (`tests/reference.json.gz`, `tests/transients.json.gz`). That's 302 numerical comparisons with an absolute tolerance of 0.000002 per sample, plus two random-scramble cases checked by sample preservation. They cover all five clustering algorithms, three segmentation modes, alternate wavelet bases, select options and parameter extremes. Transient positions are compared exactly at 22.05, 44.1, 48 and 96 kHz, and an inverse-transform oracle checks spectral rotation. Other tests cover the editor (undo/redo, region replacement, fades, recovery, PCM16) and Audition on all 44 effects.
+The Rust sound is the reference. `tests/regression.rs` renders every processor at its defaults, at each control's extremes and with each menu option, and compares every sample with what it rendered before (`tests/fixtures/`, within 0.000002). Transient positions are compared exactly at four sample rates. Other tests cover the editor (undo/redo, region replacement, fades, recovery, PCM16), loudness, and Audition on every effect.
 
-To regenerate the fixtures from the JavaScript app (development only):
+When a processor is meant to sound different, update its fixture and say why in the commit:
 
 ```bash
-node scripts/reference-fixtures.cjs
+UPDATE_FIXTURES=ring,comb cargo test --no-default-features --test regression   # or "all"
 ```
 
-This evaluates the processors in `web/app.js` and rewrites `assets/processors.json` and the two fixture files.
+Only the named fixtures are rewritten, one file per processor. A new processor needs its fixture written the same way.
 
-### Compatibility notes
+### Notes
 
 - DSP uses f64 arithmetic and f32 storage, to match JavaScript Number / Float32Array rounding. Wavelet coefficients, PCM16 truncation, and legacy zero-value defaults are kept.
 - Randomized effects stay random; a seeded generator makes tests reproducible. Waveset Scramble uses a native shuffle instead of V8's implementation-dependent random sort.
@@ -80,7 +80,7 @@ This evaluates the processors in `web/app.js` and rewrites `assets/processors.js
 
 ## DATABEND online (`web/`)
 
-`web/` is the original JavaScript app (formerly the Electron desktop app, released up to v1.1.0). It's still live as DATABEND online, and it's the source for the test fixtures.
+`web/` is the original JavaScript app (formerly the Electron desktop app, released up to v1.1.0). It's still live as DATABEND online. The Rust app was ported from it and no longer follows it.
 
 ```bash
 cd web
@@ -94,10 +94,9 @@ The Electron shell (`main.js`, `preload.js`, the splash screen) is still in `web
 ## Project structure
 
 - `src/`: the Rust app (`dsp/` holds the processors)
-- `tests/`: parity, editor and Audition tests, with the captured fixtures
+- `tests/`: regression, editor and Audition tests, with the rendered fixtures
 - `assets/`: fonts, icon and the processor catalog
 - `scripts/build-native-macos.sh`: builds the universal `.app` and `.dmg`
-- `scripts/reference-fixtures.cjs`: regenerates the fixtures from `web/app.js`
 - `web/`: DATABEND online (JavaScript)
 
 ## License

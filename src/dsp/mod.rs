@@ -1,4 +1,4 @@
-//! Compatibility DSP: f64 arithmetic with f32 stores matches JS Number/Float32Array.
+//! f64 arithmetic with f32 storage.
 mod clustering;
 mod destroy;
 pub mod level;
