@@ -188,7 +188,7 @@ impl Cache {
         let (mut lo, mut hi, mut sum) = (1.0f32, -1.0f32, 0.0f64);
         let mut i = start;
         while i < end {
-            if i % 128 == 0 && i + 128 <= end {
+            if i.is_multiple_of(128) && i + 128 <= end {
                 let (l, h, s) = self.buckets[i / 128];
                 lo = lo.min(l);
                 hi = hi.max(h);
@@ -1370,12 +1370,10 @@ impl Databend {
                     }
                 });
             });
-        if choose {
-            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                self.editor.sample_folder = Some(dir);
-                self.refresh_folder();
-                self.dirty = true;
-            }
+        if choose && let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            self.editor.sample_folder = Some(dir);
+            self.refresh_folder();
+            self.dirty = true;
         }
         if let Some((path, preview)) = load {
             if preview && self.preview && self.playing() {
@@ -1565,14 +1563,14 @@ impl Databend {
         let modifiers = ctx.input(|i| i.modifiers);
         if response.hovered() {
             let scroll = ctx.input(|i| i.smooth_scroll_delta);
-            if scroll.y.abs() > 0.0 {
-                if let Some(pos) = pointer {
-                    let frac = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-                    let old = zoom[1] - zoom[0];
-                    let width = (old * if scroll.y > 0.0 { 0.85 } else { 1.15 }).clamp(0.0005, 1.0);
-                    let start = (zoom[0] + frac * old - frac * width).clamp(0.0, 1.0 - width);
-                    self.editor.track_mut().zoom = [start, start + width];
-                }
+            if scroll.y.abs() > 0.0
+                && let Some(pos) = pointer
+            {
+                let frac = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                let old = zoom[1] - zoom[0];
+                let width = (old * if scroll.y > 0.0 { 0.85 } else { 1.15 }).clamp(0.0005, 1.0);
+                let start = (zoom[0] + frac * old - frac * width).clamp(0.0, 1.0 - width);
+                self.editor.track_mut().zoom = [start, start + width];
             }
             if let Some(pos) = pointer {
                 if !response.dragged() && !self.playing() {
@@ -1612,170 +1610,166 @@ impl Databend {
                     self.editor.track_mut().unfaded = None;
                 }
             }
-        } else if response.clicked() {
-            if let Some(pos) = pointer {
-                self.playhead = to_sample(pos.x);
-                if slices {
-                    if let Some(index) = self
-                        .editor
-                        .track()
-                        .state
-                        .markers
-                        .windows(2)
-                        .position(|w| self.playhead >= w[0] && self.playhead < w[1])
-                    {
-                        self.editor.track_mut().select_slice(index);
-                        self.stop();
-                        self.play();
-                    }
-                }
+        } else if response.clicked()
+            && let Some(pos) = pointer
+        {
+            self.playhead = to_sample(pos.x);
+            if slices
+                && let Some(index) = self
+                    .editor
+                    .track()
+                    .state
+                    .markers
+                    .windows(2)
+                    .position(|w| self.playhead >= w[0] && self.playhead < w[1])
+            {
+                self.editor.track_mut().select_slice(index);
+                self.stop();
+                self.play();
             }
         }
-        if response.drag_started() {
-            if let Some(pos) = ctx.input(|i| i.pointer.press_origin()).or(pointer) {
-                self.drag_origin = pos;
-                let sample = to_sample(pos.x);
-                let t = self.editor.track();
-                self.drag = Some(
-                    if modifiers.alt
-                        || response.dragged_by(egui::PointerButton::Secondary)
-                        || response.dragged_by(egui::PointerButton::Middle)
+        if response.drag_started()
+            && let Some(pos) = ctx.input(|i| i.pointer.press_origin()).or(pointer)
+        {
+            self.drag_origin = pos;
+            let sample = to_sample(pos.x);
+            let t = self.editor.track();
+            self.drag = Some(
+                if modifiers.alt
+                    || response.dragged_by(egui::PointerButton::Secondary)
+                    || response.dragged_by(egui::PointerButton::Middle)
+                {
+                    Drag::Pan(zoom)
+                } else if modifiers.shift {
+                    Drag::Gate(pos.x)
+                } else if let Some(i) = if slices {
+                    t.state
+                        .markers
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .take(t.state.markers.len().saturating_sub(2))
+                        .find(|(_, m)| (to_x(**m) - pos.x).abs() < 6.0)
+                        .map(|(i, _)| i)
+                } else {
+                    None
+                } {
+                    Drag::Marker(i)
+                } else if let Some(range) = selection.clone() {
+                    let a = to_x(range.start);
+                    let b = to_x(range.end);
+                    let fi = to_x(range.start + t.state.fades[0]);
+                    let fo = to_x(range.end.saturating_sub(t.state.fades[1]));
+                    if pos.y < rect.top() + 16.0
+                        && ((pos.x - fi).abs() < 12.0 || (pos.x >= a && pos.x <= a + 16.0))
                     {
-                        Drag::Pan(zoom)
-                    } else if modifiers.shift {
-                        Drag::Gate(pos.x)
-                    } else if let Some(i) = if slices {
-                        t.state
-                            .markers
-                            .iter()
-                            .enumerate()
-                            .skip(1)
-                            .take(t.state.markers.len().saturating_sub(2))
-                            .find(|(_, m)| (to_x(**m) - pos.x).abs() < 6.0)
-                            .map(|(i, _)| i)
-                    } else {
-                        None
-                    } {
-                        Drag::Marker(i)
-                    } else if let Some(range) = selection.clone() {
-                        let a = to_x(range.start);
-                        let b = to_x(range.end);
-                        let fi = to_x(range.start + t.state.fades[0]);
-                        let fo = to_x(range.end.saturating_sub(t.state.fades[1]));
-                        if pos.y < rect.top() + 16.0
-                            && ((pos.x - fi).abs() < 12.0 || (pos.x >= a && pos.x <= a + 16.0))
-                        {
-                            Drag::FadeIn
-                        } else if pos.y < rect.top() + 16.0
-                            && ((pos.x - fo).abs() < 12.0 || (pos.x <= b && pos.x >= b - 16.0))
-                        {
-                            Drag::FadeOut
-                        } else if (pos.x - a).abs() < 12.0 {
-                            Drag::Start
-                        } else if (pos.x - b).abs() < 12.0 {
-                            Drag::End
-                        } else {
-                            Drag::Selection(sample)
-                        }
+                        Drag::FadeIn
+                    } else if pos.y < rect.top() + 16.0
+                        && ((pos.x - fo).abs() < 12.0 || (pos.x <= b && pos.x >= b - 16.0))
+                    {
+                        Drag::FadeOut
+                    } else if (pos.x - a).abs() < 12.0 {
+                        Drag::Start
+                    } else if (pos.x - b).abs() < 12.0 {
+                        Drag::End
                     } else {
                         Drag::Selection(sample)
-                    },
-                );
-            }
+                    }
+                } else {
+                    Drag::Selection(sample)
+                },
+            );
         }
-        if response.dragged() {
-            if let (Some(pos), Some(drag)) = (pointer, self.drag) {
-                let sample = to_sample(pos.x);
-                let sr = self.editor.sample_rate;
-                let t = self.editor.track_mut();
-                match drag {
-                    Drag::Selection(start) => {
-                        t.state.selection = Some(start.min(sample)..start.max(sample));
-                        t.state.fades = [0, 0];
-                        t.unfaded = None;
+        if response.dragged()
+            && let (Some(pos), Some(drag)) = (pointer, self.drag)
+        {
+            let sample = to_sample(pos.x);
+            let sr = self.editor.sample_rate;
+            let t = self.editor.track_mut();
+            match drag {
+                Drag::Selection(start) => {
+                    t.state.selection = Some(start.min(sample)..start.max(sample));
+                    t.state.fades = [0, 0];
+                    t.unfaded = None;
+                }
+                Drag::Start => {
+                    if let Some(r) = &mut t.state.selection {
+                        r.start = sample.min(r.end.saturating_sub(1));
                     }
-                    Drag::Start => {
-                        if let Some(r) = &mut t.state.selection {
-                            r.start = sample.min(r.end.saturating_sub(1));
-                        }
+                }
+                Drag::End => {
+                    if let Some(r) = &mut t.state.selection {
+                        r.end = sample.max(r.start + 1).min(audio.len());
                     }
-                    Drag::End => {
-                        if let Some(r) = &mut t.state.selection {
-                            r.end = sample.max(r.start + 1).min(audio.len());
-                        }
+                }
+                Drag::FadeIn => {
+                    if let Some(r) = &t.state.selection {
+                        t.state.fades[0] = sample.saturating_sub(r.start).min(r.len());
+                        t.preview_fades();
                     }
-                    Drag::FadeIn => {
-                        if let Some(r) = &t.state.selection {
-                            t.state.fades[0] = sample.saturating_sub(r.start).min(r.len());
-                            t.preview_fades();
-                        }
+                }
+                Drag::FadeOut => {
+                    if let Some(r) = &t.state.selection {
+                        t.state.fades[1] = r.end.saturating_sub(sample).min(r.len());
+                        t.preview_fades();
                     }
-                    Drag::FadeOut => {
-                        if let Some(r) = &t.state.selection {
-                            t.state.fades[1] = r.end.saturating_sub(sample).min(r.len());
-                            t.preview_fades();
-                        }
-                    }
-                    Drag::Marker(i) => {
-                        let snapped = t.snap(sample, sr);
-                        t.state.markers[i] = snapped.clamp(
-                            t.state.markers[i - 1] + 1,
-                            t.state.markers[i + 1]
-                                .saturating_sub(1)
-                                .max(t.state.markers[i - 1] + 1),
-                        );
-                    }
-                    Drag::Pan(original) => {
-                        let width = original[1] - original[0];
-                        let start = (original[0]
-                            - (pos.x - self.drag_origin.x) as f64 / rect.width() as f64 * width)
-                            .clamp(0.0, 1.0 - width);
-                        t.zoom = [start, start + width];
-                    }
-                    Drag::Gate(start) => {
-                        self.gate_ratio =
-                            ((pos.x - start).abs() / rect.width()).clamp(0.0, 1.0) as f64
-                    }
+                }
+                Drag::Marker(i) => {
+                    let snapped = t.snap(sample, sr);
+                    t.state.markers[i] = snapped.clamp(
+                        t.state.markers[i - 1] + 1,
+                        t.state.markers[i + 1]
+                            .saturating_sub(1)
+                            .max(t.state.markers[i - 1] + 1),
+                    );
+                }
+                Drag::Pan(original) => {
+                    let width = original[1] - original[0];
+                    let start = (original[0]
+                        - (pos.x - self.drag_origin.x) as f64 / rect.width() as f64 * width)
+                        .clamp(0.0, 1.0 - width);
+                    t.zoom = [start, start + width];
+                }
+                Drag::Gate(start) => {
+                    self.gate_ratio = ((pos.x - start).abs() / rect.width()).clamp(0.0, 1.0) as f64
                 }
             }
         }
-        if response.drag_stopped() {
-            if let Some(drag) = self.drag.take() {
-                match drag {
-                    Drag::Gate(_) => {
-                        let ratio = self.gate_ratio;
-                        self.gate_ratio = 0.0;
-                        if ratio > 0.01 {
-                            self.stop();
-                            let range = self.editor.track().range();
-                            let input = self.editor.track().state.audio.clone();
-                            let sr = self.editor.sample_rate;
-                            let track = self.editor.active;
-                            self.task("Applying Transient Gate...", ctx, move || {
-                                if dsp::detect_transients(&input[range.clone()], sr, 0.05)
-                                    .is_empty()
-                                {
-                                    return Err("No transients detected in selection".into());
-                                }
-                                Ok(Job::Processed {
-                                    audio: dsp::transient_gate(&input[range.clone()], sr, ratio),
-                                    range,
-                                    track,
-                                    adjust: false,
-                                })
-                            });
-                        }
+        if response.drag_stopped()
+            && let Some(drag) = self.drag.take()
+        {
+            match drag {
+                Drag::Gate(_) => {
+                    let ratio = self.gate_ratio;
+                    self.gate_ratio = 0.0;
+                    if ratio > 0.01 {
+                        self.stop();
+                        let range = self.editor.track().range();
+                        let input = self.editor.track().state.audio.clone();
+                        let sr = self.editor.sample_rate;
+                        let track = self.editor.active;
+                        self.task("Applying Transient Gate...", ctx, move || {
+                            if dsp::detect_transients(&input[range.clone()], sr, 0.05).is_empty() {
+                                return Err("No transients detected in selection".into());
+                            }
+                            Ok(Job::Processed {
+                                audio: dsp::transient_gate(&input[range.clone()], sr, ratio),
+                                range,
+                                track,
+                                adjust: false,
+                            })
+                        });
                     }
-                    Drag::FadeIn | Drag::FadeOut | Drag::Marker(_) => {
-                        self.editor.track_mut().checkpoint();
-                        self.dirty = true;
-                    }
-                    _ => {
-                        // A drag that covers no samples selects nothing.
-                        let t = self.editor.track_mut();
-                        t.state.selection = t.selection();
-                        self.dirty = true;
-                    }
+                }
+                Drag::FadeIn | Drag::FadeOut | Drag::Marker(_) => {
+                    self.editor.track_mut().checkpoint();
+                    self.dirty = true;
+                }
+                _ => {
+                    // A drag that covers no samples selects nothing.
+                    let t = self.editor.track_mut();
+                    t.state.selection = t.selection();
+                    self.dirty = true;
                 }
             }
         }
@@ -1831,13 +1825,14 @@ impl Databend {
                     Stroke::new(1.0, AMBER.gamma_multiply(0.7)),
                     egui::StrokeKind::Inside,
                 );
-                if (response.clicked() || response.dragged()) && !self.busy() {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        let width = zoom[1] - zoom[0];
-                        let start = (((pos.x - rect.left()) / rect.width()) as f64 - width / 2.0)
-                            .clamp(0.0, 1.0 - width);
-                        self.editor.track_mut().zoom = [start, start + width];
-                    }
+                if (response.clicked() || response.dragged())
+                    && !self.busy()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let width = zoom[1] - zoom[0];
+                    let start = (((pos.x - rect.left()) / rect.width()) as f64 - width / 2.0)
+                        .clamp(0.0, 1.0 - width);
+                    self.editor.track_mut().zoom = [start, start + width];
                 }
                 if response.double_clicked() {
                     self.editor.track_mut().zoom = [0.0, 1.0];
@@ -2165,10 +2160,10 @@ impl eframe::App for Databend {
         if let Some(thread) = self.save_thread.take() {
             let _ = thread.join();
         }
-        if std::fs::create_dir_all(&self.persistence).is_ok() {
-            if let Ok(bytes) = serde_json::to_vec(&self.editor) {
-                let _ = wav::atomic_write(&self.persistence.join("recovery.json"), &bytes);
-            }
+        if std::fs::create_dir_all(&self.persistence).is_ok()
+            && let Ok(bytes) = serde_json::to_vec(&self.editor)
+        {
+            let _ = wav::atomic_write(&self.persistence.join("recovery.json"), &bytes);
         }
     }
 }

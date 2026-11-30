@@ -248,7 +248,7 @@ impl Editor {
             .iter()
             .any(|t| t.solo && !t.state.audio.is_empty());
         for t in &self.tracks {
-            if (t.muted && !t.solo) || (solo && !t.solo) {
+            if !t.solo && (t.muted || solo) {
                 continue;
             }
             let offset = (t.offset * self.sample_rate as f64).floor() as usize;
@@ -275,8 +275,7 @@ impl Editor {
     pub fn restore(&mut self) {
         if self.tracks.len() != 4
             || self.active >= 4
-            || self.sample_rate < 8000
-            || self.sample_rate > 384000
+            || !(8000..=384000).contains(&self.sample_rate)
         {
             *self = Self::new(44100);
             return;

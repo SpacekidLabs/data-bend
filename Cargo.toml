@@ -34,3 +34,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-cli
 
 [dev-dependencies]
 flate2 = "1"
+
+[lints.clippy]
+# The DSP reads and writes several buffers by the same index.
+needless_range_loop = "allow"
+should_implement_trait = "allow"
