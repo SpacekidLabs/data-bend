@@ -48,6 +48,8 @@ The tag has to match the `Cargo.toml` version. [spacekidlabs.com/download](https
 
 The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the Destroy, slice-kit and Hard Cuts actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
 
+Any file can be opened as sound: drop an image, a PDF or an app, or choose Open Any File (Cmd+Shift+O, or the context menus). Pick the bit depth, sign, byte order, rate and channels with a preview. The file is only read, up to its first 64 MB.
+
 Stereo files stay stereo (a file with more channels gives its first two) and mono files mono. Processors run on each channel. Linked channels share the random seed, the slice points and the loudness match; untick Link Channels in the effect dialog or the logo's context menu to process them independently. Export is 16-bit WAV.
 
 A file keeps its own sample rate (8 to 384 kHz) through editing and export; only playback converts to the output device's rate. Rates outside that range are converted to a multiple or fraction with a band-limited filter.

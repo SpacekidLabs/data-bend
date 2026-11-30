@@ -1,4 +1,4 @@
-use crate::{kit::Kit, wav};
+use crate::{kit::Kit, raw, wav};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,6 +18,7 @@ pub struct Settings {
     pub kit: Kit,
     /// Steps in a random chain.
     pub chain: ChainLength,
+    pub raw: raw::Format,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -60,6 +60,21 @@ impl App {
         }
         texts
     }
+    fn drop_file(&mut self, path: PathBuf) {
+        self.time += 0.1;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+            time: Some(self.time),
+            dropped_files: vec![egui::DroppedFile {
+                path: Some(path),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let _ = self.ctx.run(input, |ctx| self.app.frame(ctx, None));
+        self.settle();
+        self.frames(3);
+    }
     fn frames(&mut self, count: usize) {
         for _ in 0..count {
             self.frame(vec![]);
@@ -161,7 +176,8 @@ fn random_changes_every_control_but_the_locked_ones() {
         a.click("Random");
         let now = a.app.modal.as_ref().unwrap().params.clone();
         assert_eq!(now["mode"], after["mode"]);
-        assert_ne!(now["mix"], last["mix"]);
+        let mix = |p: &Value| p["mix"].as_f64().unwrap();
+        assert!((mix(&now) - mix(&last)).abs() > 1e-6);
         last = now;
     }
     // The lock is still there at the next launch.
@@ -356,4 +372,46 @@ fn a_chain_is_rolled_partly_rerolled_and_committed_as_one_step() {
     }
     a.key_with(Key::Z, Modifiers::COMMAND);
     assert_eq!(a.app.editor.track.state.audio, before);
+}
+#[test]
+fn any_dropped_file_opens_as_sound_and_the_preview_follows_the_format() {
+    let mut a = App::with_sound("raw");
+    let path = a.app.data_dir.join("picture.png");
+    std::fs::create_dir_all(&a.app.data_dir).unwrap();
+    std::fs::write(
+        &path,
+        (0..30000).map(|i| (i % 251) as u8).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    a.drop_file(path);
+    let preview = |a: &App| a.app.raw.as_ref().unwrap().preview.clone();
+    assert_eq!(preview(&a).len(), 30000);
+    let first = preview(&a);
+    a.click("Signed");
+    assert_ne!(preview(&a), first);
+    a.click("16 bit");
+    assert_eq!(preview(&a).len(), 15000);
+    let little = preview(&a);
+    a.click("Big endian");
+    assert_ne!(preview(&a), little);
+    a.click("Stereo");
+    assert_eq!(preview(&a).len(), 7500);
+    a.click("Load");
+    a.settle();
+    let state = &a.app.editor.track.state;
+    assert!(state.audio.is_stereo());
+    assert_eq!(
+        (state.audio.len(), state.name.as_str()),
+        (7500, "picture.png")
+    );
+    assert!(a.app.raw.is_none());
+    a.key_with(Key::Z, Modifiers::COMMAND);
+    assert_eq!(a.app.editor.track.state.name, "tone.wav");
+    // An audio file still opens as one.
+    let wav = a.app.data_dir.join("tone.wav");
+    crate::wav::write(&wav, &vec![0.5; 100].into(), 22050).unwrap();
+    a.drop_file(wav);
+    assert!(a.app.raw.is_none());
+    assert_eq!(a.app.editor.sample_rate(), 22050);
+    let _ = std::fs::remove_dir_all(a.app.data_dir.clone());
 }

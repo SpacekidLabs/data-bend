@@ -72,7 +72,12 @@ impl Processor {
             // Try to land on something else than before.
             for _ in 0..8 {
                 let value = random_value(c, rng);
-                if value != params[key] {
+                // A slider may hold 0.35000000000000003 for 0.35.
+                let same = match (value.as_f64(), params[key].as_f64()) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-6,
+                    _ => value == params[key],
+                };
+                if !same {
                     params[key] = value;
                     break;
                 }

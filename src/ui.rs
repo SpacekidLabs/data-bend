@@ -14,17 +14,23 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, S
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 mod controls;
 mod effect;
 mod fx_list;
 mod kit_dialog;
+mod raw_dialog;
 mod slicing;
 #[cfg(test)]
 mod tests;
 use effect::Modal;
+use raw_dialog::RawImport;
 const BG: Color32 = Color32::from_rgb(7, 7, 9);
 const SURFACE: Color32 = Color32::from_rgb(18, 18, 22);
 const BORDER: Color32 = Color32::from_rgb(36, 36, 44);
@@ -32,10 +38,13 @@ const AMBER: Color32 = Color32::from_rgb(245, 158, 11);
 const TEXT: Color32 = Color32::from_rgb(241, 242, 246);
 const MUTED: Color32 = Color32::from_rgb(140, 142, 154);
 fn seed() -> u32 {
-    SystemTime::now()
+    // Two in the same tick of the clock must still differ.
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u32
+        .unwrap_or_default();
+    (now.as_nanos() as u32).wrapping_add(call.wrapping_mul(0x9e37_79b9))
 }
 fn button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(label).size(12.5)).min_size(Vec2::new(0.0, 30.0)))
@@ -130,6 +139,7 @@ enum Job {
         name: String,
         preview: bool,
     },
+    RawRead(crate::raw::Bytes),
     Saved(String),
     Markers(Vec<usize>),
 }
@@ -208,6 +218,7 @@ pub struct Databend {
     fx: fx_list::FxList,
     slicing: bool,
     kit: bool,
+    raw: Option<RawImport>,
     modal: Option<Modal>,
     browser: bool,
     files: Vec<PathBuf>,
@@ -241,7 +252,7 @@ impl Databend {
     ) -> Self {
         let mut app = Self::build(&cc.egui_ctx, Audio::new(), data_dir, window);
         if let Some(path) = file {
-            app.load(path, false, &cc.egui_ctx);
+            app.open_path(path, &cc.egui_ctx);
         }
         app
     }
@@ -288,6 +299,7 @@ impl Databend {
             fx: Default::default(),
             slicing: false,
             kit: false,
+            raw: None,
             modal: None,
             browser: false,
             files: vec![],
@@ -376,6 +388,7 @@ impl Databend {
             || self.fx.open
             || self.slicing
             || self.kit
+            || self.raw.is_some()
             || self.browser
             || self.clear_confirm
     }
@@ -520,6 +533,14 @@ impl Databend {
             },
         );
     }
+    /// What isn't an audio file is opened as raw sound.
+    fn open_path(&mut self, path: PathBuf, ctx: &egui::Context) {
+        if crate::audio::could_be_audio(&path) {
+            self.load(path, false, ctx);
+        } else {
+            self.open_raw(path, ctx);
+        }
+    }
     fn open_file(&mut self, ctx: &egui::Context) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("Audio Files", crate::audio::EXTENSIONS)
@@ -617,6 +638,10 @@ impl Databend {
                             self.dirty = true;
                             self.status(format!("Loaded: {name}"));
                         }
+                    }
+                    Job::RawRead(bytes) => {
+                        self.browser = false;
+                        self.raw = Some(RawImport::new(bytes, self.settings.raw));
                     }
                     Job::Saved(message) => self.status(message),
                     Job::Markers(markers) => {
@@ -740,6 +765,10 @@ impl Databend {
                 );
                 let logo_response = ui.interact(logo, ui.id().with("logo"), Sense::click());
                 logo_response.context_menu(|ui| {
+                    if button(ui, "Open Any File").clicked() {
+                        self.pick_raw(ctx);
+                        ui.close_menu();
+                    }
                     if button(ui, "Export Slice Kit").clicked() {
                         self.open_kit();
                         ui.close_menu();
@@ -938,6 +967,9 @@ impl Databend {
         let mut action = None;
         ctx.input_mut(|i| {
             let cmd = egui::Modifiers::COMMAND;
+            if i.consume_key(egui::Modifiers { shift: true, ..cmd }, egui::Key::O) {
+                action = Some("raw");
+            }
             for (key, tag) in [
                 (egui::Key::S, "export"),
                 (egui::Key::O, "load"),
@@ -984,6 +1016,7 @@ impl Databend {
                 self.fx.open = false;
                 self.slicing = false;
                 self.kit = false;
+                self.raw = None;
                 self.browser = false;
                 self.stop();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -1005,7 +1038,7 @@ impl Databend {
         if self.busy() || self.clear_confirm {
             return;
         }
-        if self.modal.is_some() || self.browser || self.slicing || self.kit {
+        if self.modal.is_some() || self.browser || self.slicing || self.kit || self.raw.is_some() {
             if action == Some("play") {
                 self.stop();
             }
@@ -1015,6 +1048,7 @@ impl Databend {
             Some("play") => self.play(),
             Some("fx") => self.fx.toggle(),
             Some("load") => self.open_file(ctx),
+            Some("raw") => self.pick_raw(ctx),
             Some("export") => self.export(ctx),
             Some("slices") => self.toggle_slices(ctx),
             Some("chain") => self.open_chain(),
@@ -1558,6 +1592,10 @@ impl Databend {
                 self.browser = true;
                 ui.close_menu();
             }
+            if button(ui, "Open Any File").clicked() {
+                self.pick_raw(ctx);
+                ui.close_menu();
+            }
             if button(ui, "Export Slice Kit").clicked() {
                 self.open_kit();
                 ui.close_menu();
@@ -1773,7 +1811,7 @@ impl Databend {
         if !self.busy() && self.modal.is_none() {
             let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
             if let Some(path) = dropped {
-                self.load(path, false, ctx);
+                self.open_path(path, ctx);
             }
         }
         self.remember_window(ctx);
@@ -1789,6 +1827,7 @@ impl Databend {
         self.fx_list(ctx);
         self.slicing(ctx);
         self.kit_dialog(ctx);
+        self.raw_dialog(ctx);
         self.effect_dialog(ctx);
         self.browser(ctx);
         if self.clear_confirm {
@@ -2083,7 +2122,7 @@ fn splash(p: &egui::Painter, r: Rect) {
         MUTED,
     );
     for (i, (key, desc)) in [
-        ("DRAG & DROP", "audio file here to begin"),
+        ("DRAG & DROP", "audio, or any other file, to begin"),
         ("CLICK LOAD", "to browse local files"),
         ("DBL-CLICK TRACK", "to open Sample Browser"),
         ("DRAG ON CANVAS", "to define a loop segment"),

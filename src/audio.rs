@@ -16,9 +16,19 @@ use symphonia::core::{
 pub const EXTENSIONS: &[&str] = &[
     "wav", "aif", "aiff", "mp3", "ogg", "flac", "aac", "m4a", "mpeg",
 ];
+/// Not listed there, but decoded as audio when dropped.
+const ALSO: &[&str] = &[
+    "wave", "aifc", "caf", "mp1", "mp2", "mp4", "m4b", "m4r", "oga", "mka", "webm",
+];
 pub fn is_audio(path: &Path) -> bool {
+    has(path, EXTENSIONS)
+}
+pub fn could_be_audio(path: &Path) -> bool {
+    has(path, EXTENSIONS) || has(path, ALSO)
+}
+fn has(path: &Path, list: &[&str]) -> bool {
     path.extension()
-        .is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+        .is_some_and(|e| list.contains(&e.to_string_lossy().to_lowercase().as_str()))
 }
 
 /// Decodes a file at its own sample rate. Only rates the processors can't work at are converted.
