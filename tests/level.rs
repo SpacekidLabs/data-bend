@@ -100,3 +100,13 @@ fn audition_and_commit_still_match() {
         assert_eq!(preview, s.commit_request().render().unwrap());
     }
 }
+#[test]
+fn a_b_plays_the_dry_sound_as_loud_as_the_processed_one() {
+    let sound = |amp: f32| -> Sound { sine(amp).as_ref().clone() };
+    assert!((dsp::level::ab_gain(&sound(0.2), &sound(0.4)) - 0.5).abs() < 1e-4);
+    assert!((dsp::level::ab_gain(&sound(0.4), &sound(0.2)) - 2.0).abs() < 1e-4);
+    // Never louder than full scale, and not silent against silence.
+    let gain = dsp::level::ab_gain(&sound(1.0), &sound(0.9));
+    assert!(gain * 0.9 <= 1.0001, "{gain}");
+    assert_eq!(dsp::level::ab_gain(&sound(0.0), &sound(0.5)), 1.0);
+}

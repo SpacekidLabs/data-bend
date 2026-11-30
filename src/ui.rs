@@ -111,6 +111,7 @@ struct Modal {
     effect: EffectSession,
     range: std::ops::Range<usize>,
     preview_due: Instant,
+    dry: bool,
 }
 enum Job {
     Audition {
@@ -568,9 +569,9 @@ impl Databend {
                             .and_then(|m| m.effect.finish(revision, result));
                         match result {
                             Some(Ok(audio)) => {
-                                if let Some(a) = &self.audio {
-                                    let len = audio.len();
-                                    a.play(audio, self.editor.sample_rate(), 0, len, Some(0));
+                                if let (Some(a), Some(m)) = (&self.audio, &self.modal) {
+                                    a.audition(audio, m.effect.dry(), self.editor.sample_rate());
+                                    a.set_dry(m.dry);
                                     self.preview = true;
                                     self.status("Auditioning effect");
                                 }
@@ -679,6 +680,22 @@ impl Databend {
         t.select_slice(index);
         self.stop();
         self.play();
+    }
+    /// A/B in Audition. The choice stays while settings change.
+    fn switch_dry(&mut self) {
+        let Some(modal) = &mut self.modal else {
+            return;
+        };
+        modal.dry = !modal.dry;
+        let dry = modal.dry;
+        if let Some(a) = &self.audio {
+            a.set_dry(dry);
+        }
+        self.status(if dry {
+            "Hearing: dry"
+        } else {
+            "Hearing: processed"
+        });
     }
     fn cancel_modal(&mut self) {
         self.generation += 1;
@@ -938,6 +955,7 @@ impl Databend {
                 (egui::Key::ArrowLeft, "previous"),
                 (egui::Key::ArrowRight, "next"),
                 (egui::Key::R, "reverse"),
+                (egui::Key::A, "dry"),
                 (egui::Key::F11, "fullscreen"),
             ] {
                 if i.consume_key(egui::Modifiers::NONE, key) {
@@ -954,6 +972,10 @@ impl Databend {
                 self.stop();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             }
+            return;
+        }
+        if action == Some("dry") {
+            self.switch_dry();
             return;
         }
         if self.modal.is_some() && action == Some("play") {
@@ -1109,6 +1131,7 @@ impl Databend {
                 processor: p,
                 range,
                 preview_due: Instant::now(),
+                dry: false,
             });
         }
     }
@@ -1119,6 +1142,7 @@ impl Databend {
         shade(ctx, "modalshade");
         let mut close = false;
         let mut commit = false;
+        let mut switch = false;
         let busy = self.busy();
         egui::Window::new(&modal.processor.title)
             .id(egui::Id::new("processor-modal"))
@@ -1193,6 +1217,16 @@ impl Databend {
                                 modal.preview_due = Instant::now();
                             }
                         }
+                        if ui
+                            .selectable_label(
+                                modal.dry,
+                                if modal.dry { "Dry" } else { "Processed" },
+                            )
+                            .on_hover_text("Switch between dry and processed (A)")
+                            .clicked()
+                        {
+                            switch = true;
+                        }
                     });
                 });
                 ui.add_space(6.0);
@@ -1245,6 +1279,9 @@ impl Databend {
                 );
             }
             self.modal = Some(modal);
+            if switch {
+                self.switch_dry();
+            }
             if let Some(request) = request {
                 self.task("Rendering audition...", ctx, move || {
                     let result =

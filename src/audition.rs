@@ -138,6 +138,12 @@ impl EffectSession {
             }
         }
     }
+    /// The region as it is now, for A/B.
+    pub fn dry(&self) -> Arc<Sound> {
+        let r = &self.request;
+        let end = r.range.end.min(r.source.len());
+        Arc::new(r.source.slice(r.range.start.min(end)..end))
+    }
     pub fn commit_request(&self) -> RenderRequest {
         self.request.clone()
     }

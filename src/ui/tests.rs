@@ -148,3 +148,18 @@ fn random_changes_every_control_but_the_locked_ones() {
     assert!(again.app.settings.locked["bytebeat"].contains("mode"));
     let _ = std::fs::remove_dir_all(dir);
 }
+#[test]
+fn a_switches_between_dry_and_processed_in_the_dialog_only() {
+    let mut a = App::with_sound("ab");
+    a.key(Key::A);
+    assert!(a.app.modal.is_none());
+    a.open_effect("BitCrush");
+    a.key(Key::A);
+    assert!(a.app.modal.as_ref().unwrap().dry);
+    a.click("Dry");
+    assert!(!a.app.modal.as_ref().unwrap().dry);
+    assert!(a.find("Processed").is_some());
+    a.key(Key::Escape);
+    a.settle();
+    assert!(a.app.modal.is_none());
+}

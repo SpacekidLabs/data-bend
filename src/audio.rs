@@ -86,24 +86,36 @@ pub fn decode(path: &Path) -> Result<(Sound, u32), String> {
     let rate = rate::editing_rate(source_rate);
     Ok((sound.map(|c| rate::convert(c, source_rate, rate)), rate))
 }
-struct Playback {
+/// A sound being played, and where it is.
+struct Voice {
     samples: Arc<Sound>,
     position: usize,
     end: usize,
     loop_start: Option<usize>,
-    source_rate: u32,
     phase: f64,
+    gain: f32,
 }
-impl Playback {
+impl Voice {
+    fn new(samples: Arc<Sound>, start: usize, end: usize, loop_start: Option<usize>) -> Self {
+        let end = end.min(samples.len());
+        Self {
+            samples,
+            position: start.min(end),
+            end,
+            loop_start: loop_start.filter(|&x| x < end),
+            phase: 0.0,
+            gain: 1.0,
+        }
+    }
     /// The sample at `frame`. Just before the loop seam it fades into what leads up to
     /// the loop start, so the jump back is continuous and the loop start keeps its attack.
-    fn at(&self, frame: usize, ch: usize) -> f64 {
+    fn at(&self, frame: usize, ch: usize, source_rate: u32) -> f64 {
         let sample = |f: usize| self.samples.channel(ch)[f] as f64;
         let x = sample(frame);
         let Some(start) = self.loop_start else {
             return x;
         };
-        let fade = (self.source_rate as usize / 500).min((self.end - start) / 4);
+        let fade = (source_rate as usize / 500).min((self.end - start) / 4);
         let left = self.end - frame;
         if left > fade {
             return x;
@@ -112,6 +124,62 @@ impl Playback {
         let lead = sample(start.saturating_sub(left));
         x + (lead - x) * w
     }
+    /// Goes back to the loop start when the end is reached. False when it is over.
+    fn wrap(&mut self) -> bool {
+        if self.position < self.end {
+            return true;
+        }
+        let Some(start) = self.loop_start else {
+            return false;
+        };
+        self.position = start + (self.position - self.end) % (self.end - start);
+        true
+    }
+    fn value(&self, ch: usize, source_rate: u32) -> f64 {
+        let ch = ch.min(self.samples.channels().len() - 1);
+        let next = if self.position + 1 < self.end {
+            self.position + 1
+        } else {
+            self.loop_start.unwrap_or(self.position)
+        };
+        let a = self.at(self.position, ch, source_rate);
+        let b = self.at(next, ch, source_rate);
+        (a + (b - a) * self.phase) * self.gain as f64
+    }
+    fn advance(&mut self, step: f64) {
+        self.phase += step;
+        let frames = self.phase.floor();
+        self.phase -= frames;
+        self.position += frames as usize;
+    }
+}
+struct Playback {
+    voice: Voice,
+    /// What an A/B switch changes to.
+    other: Option<Voice>,
+    /// `other` is the processed sound, `voice` the dry one.
+    dry: bool,
+    /// Output frames left of the crossfade from `other` to `voice`.
+    fade: usize,
+    source_rate: u32,
+}
+impl Playback {
+    /// Both sides loop on their own length, and a switch lands at the same fraction of
+    /// the loop. So equal lengths keep the position, and a stretched result its moment.
+    fn switch(&mut self, dry: bool, fade: usize) {
+        self.dry = dry;
+        let Some(other) = &mut self.other else {
+            return;
+        };
+        std::mem::swap(&mut self.voice, other);
+        if self.fade == 0 {
+            let at = other.position as f64 + other.phase;
+            let mapped = at * self.voice.end as f64 / other.end.max(1) as f64;
+            self.voice.position = (mapped as usize).min(self.voice.end.saturating_sub(1));
+            self.voice.phase = mapped.fract();
+        }
+        self.fade = fade - self.fade.min(fade);
+    }
     fn render(
         &mut self,
         write: &mut dyn FnMut(usize, f32),
@@ -119,37 +187,43 @@ impl Playback {
         channels: usize,
         rate: u32,
         on: &AtomicBool,
+        dry: &AtomicBool,
     ) {
+        let sr = self.source_rate;
+        let step = sr as f64 / rate as f64;
+        let fade = (rate as usize / 200).max(1);
         for frame in 0..len / channels {
-            if self.position >= self.end {
-                if let Some(start) = self.loop_start {
-                    self.position = start + (self.position - self.end) % (self.end - start);
-                } else {
-                    on.store(false, Ordering::Relaxed);
-                }
+            let wanted = dry.load(Ordering::Relaxed);
+            if wanted != self.dry {
+                self.switch(wanted, fade);
             }
-            let active = on.load(Ordering::Relaxed) && self.position < self.end;
+            if !self.voice.wrap() {
+                on.store(false, Ordering::Relaxed);
+            }
+            let active = on.load(Ordering::Relaxed) && self.voice.position < self.voice.end;
+            let leaving = match &mut self.other {
+                Some(other) if self.fade > 0 => other.wrap().then_some(&*other),
+                _ => None,
+            };
+            let weight = self.fade as f64 / fade as f64;
             for ch in 0..channels {
-                let val = if active {
-                    let source_ch = ch.min(self.samples.channels().len() - 1);
-                    let a = self.at(self.position, source_ch);
-                    let next = if self.position + 1 < self.end {
-                        self.position + 1
-                    } else {
-                        self.loop_start.unwrap_or(self.position)
-                    };
-                    let b = self.at(next, source_ch);
-                    (a + (b - a) * self.phase) as f32
-                } else {
-                    0.0
-                };
-                write(frame * channels + ch, val.clamp(-1.0, 1.0));
+                let mut val = 0.0;
+                if active {
+                    val = self.voice.value(ch, sr);
+                    if let Some(other) = leaving {
+                        val += (other.value(ch, sr) - val) * weight;
+                    }
+                }
+                write(frame * channels + ch, (val as f32).clamp(-1.0, 1.0));
             }
             if active {
-                self.phase += self.source_rate as f64 / rate as f64;
-                let advance = self.phase.floor() as usize;
-                self.phase -= advance as f64;
-                self.position += advance;
+                self.voice.advance(step);
+                if self.fade > 0 {
+                    self.fade -= 1;
+                    if let Some(other) = &mut self.other {
+                        other.advance(step);
+                    }
+                }
             }
         }
     }
@@ -158,6 +232,7 @@ pub struct Audio {
     _stream: cpal::Stream,
     playback: Arc<Mutex<Playback>>,
     pub playing: Arc<AtomicBool>,
+    dry: Arc<AtomicBool>,
     pub cursor: Arc<AtomicUsize>,
     pub rate: u32,
     errors: std::sync::mpsc::Receiver<String>,
@@ -172,19 +247,20 @@ impl Audio {
         let config: cpal::StreamConfig = supported.clone().into();
         let channels = config.channels as usize;
         let playback = Arc::new(Mutex::new(Playback {
-            samples: Arc::new(vec![].into()),
-            position: 0,
-            end: 0,
-            loop_start: None,
+            voice: Voice::new(Arc::new(vec![].into()), 0, 0, None),
+            other: None,
+            dry: false,
+            fade: 0,
             source_rate: rate,
-            phase: 0.0,
         }));
+        let dry = Arc::new(AtomicBool::new(false));
         let playing = Arc::new(AtomicBool::new(false));
         let cursor = Arc::new(AtomicUsize::new(0));
         let (tx, errors) = std::sync::mpsc::channel();
         let p = playback.clone();
         let on = playing.clone();
         let cur = cursor.clone();
+        let dry_side = dry.clone();
         let render = move |write: &mut dyn FnMut(usize, f32), len: usize| {
             // Never wait on the UI from the device callback. Play commands hold this lock briefly.
             if !on.load(Ordering::Relaxed) {
@@ -199,8 +275,8 @@ impl Audio {
                 }
                 return;
             };
-            state.render(write, len, channels, rate, &on);
-            cur.store(state.position, Ordering::Relaxed);
+            state.render(write, len, channels, rate, &on, &dry_side);
+            cur.store(state.voice.position, Ordering::Relaxed);
         };
         let err = move |e: cpal::StreamError| {
             let _ = tx.send(e.to_string());
@@ -241,6 +317,7 @@ impl Audio {
             _stream: stream,
             playback,
             playing,
+            dry,
             cursor,
             rate,
             errors,
@@ -254,16 +331,29 @@ impl Audio {
         end: usize,
         loop_start: Option<usize>,
     ) {
+        self.dry.store(false, Ordering::Relaxed);
+        self.start(Voice::new(samples, start, end, loop_start), None, sr);
+    }
+    /// Loops a processed region, with the dry one ready to switch to at the same loudness.
+    pub fn audition(&self, processed: Arc<Sound>, dry: Arc<Sound>, sr: u32) {
+        let whole = |s: Arc<Sound>| {
+            let end = s.len();
+            Voice::new(s, 0, end, Some(0))
+        };
+        let mut other = whole(dry);
+        other.gain = crate::dsp::level::ab_gain(&processed, &other.samples);
+        self.start(whole(processed), Some(other), sr);
+    }
+    fn start(&self, voice: Voice, other: Option<Voice>, sr: u32) {
         self.stop();
-        let end = end.min(samples.len());
-        let start = start.min(end);
+        let start = voice.position;
+        let any = start < voice.end;
         let next = Playback {
-            samples,
-            position: start,
-            end,
-            loop_start: loop_start.filter(|&x| x < end),
+            voice,
+            other,
+            dry: false,
+            fade: 0,
             source_rate: sr,
-            phase: 0.0,
         };
         let old = {
             let mut state = self.playback.lock().unwrap();
@@ -271,7 +361,10 @@ impl Audio {
         };
         drop(old);
         self.cursor.store(start, Ordering::Relaxed);
-        self.playing.store(start < end, Ordering::Relaxed);
+        self.playing.store(any, Ordering::Relaxed);
+    }
+    pub fn set_dry(&self, dry: bool) {
+        self.dry.store(dry, Ordering::Relaxed);
     }
     pub fn stop(&self) {
         self.playing.store(false, Ordering::Relaxed);
@@ -372,27 +465,87 @@ mod tests {
     #[test]
     fn stereo_plays_left_and_right() {
         let mut p = playback(vec![], 48000);
-        p.samples = Arc::new(Sound::new(vec![vec![0.1, 0.2], vec![-0.1, -0.2]]));
-        p.end = 2;
-        p.loop_start = None;
+        p.voice.samples = Arc::new(Sound::new(vec![vec![0.1, 0.2], vec![-0.1, -0.2]]));
+        p.voice.end = 2;
+        p.voice.loop_start = None;
         let out = render(&mut p, 2, 48000, &AtomicBool::new(true));
         assert_eq!(out, [0.1, -0.1, 0.2, -0.2]);
     }
     fn playback(samples: Vec<f32>, source_rate: u32) -> Playback {
         let end = samples.len();
         Playback {
-            samples: Arc::new(samples.into()),
-            position: 0,
-            end,
-            loop_start: Some(0),
+            voice: Voice::new(Arc::new(samples.into()), 0, end, Some(0)),
+            other: None,
+            dry: false,
+            fade: 0,
             source_rate,
-            phase: 0.0,
         }
     }
     fn render(p: &mut Playback, frames: usize, rate: u32, on: &AtomicBool) -> Vec<f32> {
+        render_side(p, frames, rate, on, false)
+    }
+    fn render_side(
+        p: &mut Playback,
+        frames: usize,
+        rate: u32,
+        on: &AtomicBool,
+        dry: bool,
+    ) -> Vec<f32> {
         let mut out = vec![0.0; frames * 2];
-        p.render(&mut |i, v| out[i] = v, frames * 2, 2, rate, on);
+        p.render(
+            &mut |i, v| out[i] = v,
+            frames * 2,
+            2,
+            rate,
+            on,
+            &AtomicBool::new(dry),
+        );
         out
+    }
+    fn mono(out: &[f32]) -> Vec<f32> {
+        out.chunks_exact(2).map(|f| f[0]).collect()
+    }
+    fn jump(out: &[f32]) -> f32 {
+        out.windows(2)
+            .map(|w| (w[0] - w[1]).abs())
+            .fold(0.0, f32::max)
+    }
+    #[test]
+    fn switching_between_dry_and_processed_keeps_the_position_and_does_not_click() {
+        let on = AtomicBool::new(true);
+        let wet: Vec<f32> = (0..48000).map(|i| 0.8 * (i as f32 * 0.05).sin()).collect();
+        let dry: Vec<f32> = wet.iter().map(|x| -x).collect();
+        let mut p = playback(wet.clone(), 48000);
+        p.other = Some(Voice::new(Arc::new(dry.clone().into()), 0, 48000, Some(0)));
+        let mut out = mono(&render(&mut p, 5000, 48000, &on));
+        out.extend(mono(&render_side(&mut p, 5000, 48000, &on, true)));
+        // Back again before the first crossfade is even over, and once more.
+        out.extend(mono(&render(&mut p, 100, 48000, &on)));
+        out.extend(mono(&render_side(&mut p, 100, 48000, &on, true)));
+        out.extend(mono(&render(&mut p, 5000, 48000, &on)));
+        assert!(jump(&out) < 0.055, "{}", jump(&out));
+        assert_eq!(out[4999], wet[4999]);
+        assert_eq!(out[5240..10000], dry[5240..10000]);
+        assert_eq!(out[10600..15200], wet[10600..15200]);
+    }
+    #[test]
+    fn switching_to_another_length_lands_at_the_same_fraction() {
+        let on = AtomicBool::new(true);
+        // Stretched to twice the length, as Half Speed does.
+        let dry: Vec<f32> = (0..10000).map(|i| i as f32 / 10000.0 * 0.9).collect();
+        let wet: Vec<f32> = (0..20000).map(|i| i as f32 / 20000.0 * 0.9).collect();
+        let mut p = playback(wet, 48000);
+        p.other = Some(Voice::new(Arc::new(dry.into()), 0, 10000, Some(0)));
+        let mut out = mono(&render(&mut p, 8000, 48000, &on));
+        out.extend(mono(&render_side(&mut p, 1000, 48000, &on, true)));
+        assert!((out[8000] - 0.9 * 0.4).abs() < 1e-3);
+        assert!((out[8999] - 0.9 * 0.5).abs() < 1e-3);
+        assert!(jump(&out) < 1e-3);
+        // The dry side loops on its own length, and nothing runs out of bounds.
+        let long = mono(&render_side(&mut p, 50000, 44100, &on, true));
+        assert!(long.iter().all(|x| x.is_finite()));
+        render(&mut p, 50000, 44100, &on);
+        assert!(on.load(Ordering::Relaxed));
     }
     #[test]
     fn audition_loops_entire_processed_buffer_and_stop_silences_output() {
@@ -420,8 +573,8 @@ mod tests {
         let step = 0.8 * 0.0611;
         for (start, rate) in [(0, 48000), (0, 44100), (3000, 48000), (3000, 44100)] {
             let mut p = playback((0..9777).map(tone).collect(), 48000);
-            p.loop_start = Some(start);
-            p.position = start;
+            p.voice.loop_start = Some(start);
+            p.voice.position = start;
             let out = render(&mut p, 40000, rate, &AtomicBool::new(true));
             let jump = out
                 .chunks_exact(2)
@@ -436,11 +589,11 @@ mod tests {
     #[test]
     fn empty_audio_does_not_start_and_one_shot_ends_in_silence() {
         let mut p = playback(vec![], 48000);
-        p.loop_start = None;
+        p.voice.loop_start = None;
         let on = AtomicBool::new(false);
         assert_eq!(render(&mut p, 2, 48000, &on), [0.0; 4]);
         let mut p = playback(vec![0.2, 0.4], 48000);
-        p.loop_start = None;
+        p.voice.loop_start = None;
         let on = AtomicBool::new(true);
         assert_eq!(
             render(&mut p, 4, 48000, &on),

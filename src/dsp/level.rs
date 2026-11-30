@@ -58,6 +58,23 @@ fn match_channels(input: &[&[f32]], out: &mut [&mut [f32]], sr: u32) {
     }
     limit_channels(out, sr);
 }
+/// What to play the dry sound at so it is as loud as the processed one, without clipping.
+pub fn ab_gain(processed: &Sound, dry: &Sound) -> f32 {
+    let level = |s: &Sound| {
+        s.channels()
+            .iter()
+            .map(|c| rms(c).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let (wet, source) = (level(processed), level(dry));
+    let peak = dry.iter().fold(0.0f32, |m, x| m.max(x.abs())) as f64;
+    // Against silence there is nothing to match.
+    if wet < 1e-4 || source < 1e-6 {
+        return 1.0;
+    }
+    (wet / source).clamp(0.1, (1.0 / peak).max(1.0)) as f32
+}
 /// Lookahead limiter: the gain falls and recovers smoothly around each peak.
 /// Audio that stays within full scale is left alone.
 pub fn limit(out: &mut [f32], sr: u32) {
