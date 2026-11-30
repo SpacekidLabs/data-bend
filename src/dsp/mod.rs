@@ -31,10 +31,6 @@ fn n(p: &Value, k: &str) -> f64 {
 fn s<'a>(p: &'a Value, k: &str) -> &'a str {
     p[k].as_str().unwrap_or("")
 }
-fn default_num(p: &Value, k: &str, d: f64) -> f64 {
-    let x = n(p, k);
-    if x == 0.0 { d } else { x }
-}
 fn sample(r: &[f32], i: usize) -> f64 {
     r.get(i).copied().unwrap_or(0.0) as f64
 }
@@ -456,20 +452,14 @@ fn hann(len: usize) -> Vec<f32> {
         .collect()
 }
 fn granular(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Vec<f32> {
-    let grain = (default_num(
-        p,
-        if id == "granFreeze" {
-            "freezeSize"
-        } else {
-            "grainSize"
-        },
-        if id == "granFreeze" { 100.0 } else { 50.0 },
-    ) / 1000.0
-        * sr)
-        .floor()
-        .max(2.0) as usize;
+    let size = if id == "granFreeze" {
+        "freezeSize"
+    } else {
+        "grainSize"
+    };
+    let grain = (n(p, size) / 1000.0 * sr).floor().max(2.0) as usize;
     let hop = (grain / 2).max(1);
-    let stretch = default_num(p, "stretchFactor", 2.0);
+    let stretch = n(p, "stretchFactor");
     let out_len = if id == "granStretch" {
         (r.len() as f64 * stretch).floor() as usize
     } else {
@@ -484,14 +474,13 @@ fn granular(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Vec<f3
                 break;
             }
             let base = (grain as f64).min(r.len() as f64 / 2.0).floor();
-            let jit = (grain as f64 * (default_num(p, "jitter", 15.0) / 100.0)).floor();
+            let jit = (grain as f64 * (n(p, "jitter") / 100.0)).floor();
             input = (base + (rng.next() - 0.5) * 2.0 * jit).floor().max(0.0) as usize;
             input = input.min(r.len() - grain);
         }
         for i in 0..grain.min(out_len - pos) {
             let val = if id == "granPitch" {
-                let f =
-                    pos as f64 + i as f64 * 2.0f64.powf(default_num(p, "pitchShift", -12.0) / 12.0);
+                let f = pos as f64 + i as f64 * 2.0f64.powf(n(p, "pitchShift") / 12.0);
                 let a = f.floor() as usize;
                 if a >= r.len() {
                     continue;

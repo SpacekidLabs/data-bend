@@ -285,3 +285,16 @@ fn spectral_rotation_matches_direct_transform() {
         assert!((*a as f64 - (b * scale).clamp(-1.0, 1.0)).abs() < 2e-6);
     }
 }
+#[test]
+fn zero_means_zero() {
+    let source: Vec<f32> = (0..20000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+    let params = json!({"pitchShift":0,"grainSize":50});
+    let out = dsp::process("granPitch", &source, 44100, &params, SEED).unwrap();
+    for (a, b) in out[3000..17000].iter().zip(&source[3000..17000]) {
+        assert!((a - b).abs() < 0.001, "{a} {b}");
+    }
+    // Without jitter every frozen grain is the same, so the result repeats each hop.
+    let params = json!({"freezeSize":10,"jitter":0});
+    let out = dsp::process("granFreeze", &source, 44100, &params, SEED).unwrap();
+    assert_eq!(out[441..880], out[441 + 220..880 + 220]);
+}

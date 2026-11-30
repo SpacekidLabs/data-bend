@@ -40,14 +40,14 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
     match id {
         "wsRepeat" => {
             for w in ws {
-                for _ in 0..default_num(p, "repeats", 3.0) as usize {
+                for _ in 0..n(p, "repeats") as usize {
                     out.extend_from_slice(w);
                 }
             }
         }
         "wsOmit" => {
             for (i, w) in ws.iter().enumerate() {
-                if i % default_num(p, "step", 2.0) as usize != 0 {
+                if i % n(p, "step") as usize != 0 {
                     out.extend_from_slice(w);
                 }
             }
@@ -60,7 +60,7 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
             }
         }
         "wsScramble" => {
-            for chunk in ws.chunks(default_num(p, "chunkSize", 8.0) as usize * 50) {
+            for chunk in ws.chunks(n(p, "chunkSize") as usize * 50) {
                 let mut b = chunk.to_vec(); // Native shuffle: same distribution intent, JS random sort is engine-dependent.
                 for i in (1..b.len()).rev() {
                     let j = rng.index(i + 1);
@@ -72,7 +72,7 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
             }
         }
         "wsMultiply" => {
-            let f = default_num(p, "factor", 2.0) as usize;
+            let f = n(p, "factor") as usize;
             for w in ws {
                 let len = w.len() / f;
                 if len < 1 {
@@ -86,7 +86,7 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
             }
         }
         "wsDivide" => {
-            for chunk in ws.chunks(default_num(p, "factor", 2.0) as usize) {
+            for chunk in ws.chunks(n(p, "factor") as usize) {
                 let len = chunk.iter().map(|w| w.len()).sum();
                 for i in 0..len {
                     out.push(interp(chunk[0], i, len) as f32);
@@ -94,7 +94,7 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
             }
         }
         "wsAverage" => {
-            for chunk in ws.chunks(default_num(p, "groupSize", 2.0) as usize) {
+            for chunk in ws.chunks(n(p, "groupSize") as usize) {
                 let len = chunk.iter().map(|w| w.len()).sum::<usize>() / chunk.len();
                 let avg: Vec<f32> = (0..len)
                     .map(|i| {
@@ -109,18 +109,14 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
         }
         "wsFilter" => {
             for w in ws {
-                if w.len() >= default_num(p, "minLength", 10.0) as usize
-                    && w.len() <= default_num(p, "maxLength", 2000.0) as usize
-                {
+                if w.len() >= n(p, "minLength") as usize && w.len() <= n(p, "maxLength") as usize {
                     out.extend_from_slice(w);
                 }
             }
         }
         "wsClip" => {
             for w in ws {
-                if w.iter().map(|x| x.abs()).fold(0.0f32, f32::max) as f64
-                    >= default_num(p, "threshold", 0.5)
-                {
+                if w.iter().map(|x| x.abs()).fold(0.0f32, f32::max) as f64 >= n(p, "threshold") {
                     out.extend_from_slice(w);
                 }
             }
