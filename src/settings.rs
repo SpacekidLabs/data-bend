@@ -1,4 +1,4 @@
-use crate::wav;
+use crate::{kit::Kit, wav};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,6 +15,7 @@ pub struct Settings {
     /// Processors by when they were last committed, the latest first.
     pub recent: Vec<String>,
     pub grid: Grid,
+    pub kit: Kit,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

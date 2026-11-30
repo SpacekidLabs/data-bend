@@ -56,6 +56,8 @@ P opens the FX list. Type a few letters and press Enter, or move with the arrow 
 
 T shows the slices, and detects them the first time. Double-click adds a marker, or removes the one under the pointer; drag moves it; M puts one at the playhead. Split and Merge in the slice toolbar work on the selected slice. Grid slices to equal parts or to beats at a tempo. Changing the threshold detects again around the markers you placed, moved or removed, and can be undone.
 
+Export Slice Kit, in the logo's and the waveform's context menu, writes each slice to its own WAV. It can name the files and a folder (`{name}`, `{n}`), trim silence, fade, normalise and write tags. The settings are remembered, silent slices are left out when trimming, and no file is ever overwritten.
+
 Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. A (or the Processed button) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
 Random picks new settings, menus included, from ranges that work for each processor; Lock next to a control keeps it as it is. Locks are remembered.

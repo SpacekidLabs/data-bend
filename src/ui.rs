@@ -19,6 +19,7 @@ use std::{
 };
 mod controls;
 mod fx_list;
+mod kit_dialog;
 mod slicing;
 #[cfg(test)]
 mod tests;
@@ -208,6 +209,7 @@ pub struct Databend {
     processors: Vec<Processor>,
     fx: fx_list::FxList,
     slicing: bool,
+    kit: bool,
     modal: Option<Modal>,
     browser: bool,
     files: Vec<PathBuf>,
@@ -228,6 +230,7 @@ pub struct Databend {
     last_save: Instant,
     data_dir: PathBuf,
     settings: Settings,
+    settings_changed: Option<Instant>,
     window: WindowState,
     window_changed: Option<Instant>,
 }
@@ -286,6 +289,7 @@ impl Databend {
             processors: catalog::processors(),
             fx: Default::default(),
             slicing: false,
+            kit: false,
             modal: None,
             browser: false,
             files: vec![],
@@ -305,6 +309,7 @@ impl Databend {
             dirty: false,
             last_save: Instant::now(),
             settings: Settings::load(&data_dir),
+            settings_changed: None,
             data_dir,
             window,
             window_changed: None,
@@ -320,7 +325,12 @@ impl Databend {
     fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
         let before = self.settings.clone();
         change(&mut self.settings);
-        if self.settings != before
+        if self.settings != before {
+            self.settings_changed = Some(Instant::now());
+        }
+    }
+    fn save_settings(&mut self) {
+        if self.settings_changed.take().is_some()
             && let Err(e) = self.settings.save(&self.data_dir)
         {
             self.status(format!("Settings not saved: {e}"));
@@ -342,6 +352,13 @@ impl Databend {
         if self.window != before {
             self.window_changed = Some(Instant::now());
         }
+        if let Some(changed) = self.settings_changed {
+            if changed.elapsed() > Duration::from_secs(1) {
+                self.save_settings();
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
         if let Some(changed) = self.window_changed {
             if changed.elapsed() > Duration::from_secs(1) {
                 self.window.save(&self.data_dir);
@@ -354,6 +371,15 @@ impl Databend {
     fn status(&mut self, s: impl Into<String>) {
         self.status = s.into();
         self.status_until = Instant::now() + Duration::from_secs(4);
+    }
+    /// Something is open over the canvas.
+    fn dialog(&self) -> bool {
+        self.modal.is_some()
+            || self.fx.open
+            || self.slicing
+            || self.kit
+            || self.browser
+            || self.clear_confirm
     }
     fn busy(&self) -> bool {
         self.pending.is_some()
@@ -520,39 +546,6 @@ impl Databend {
             self.task("Exporting...", ctx, move || {
                 wav::write(&path, &audio, sr)?;
                 Ok(Job::Saved(format!("Exported {}", path.display())))
-            })
-        }
-    }
-    fn export_kit(&mut self, ctx: &egui::Context) {
-        if let Some(dir) = rfd::FileDialog::new()
-            .set_title("Select Kit Export Folder")
-            .pick_folder()
-        {
-            let t = self.editor.track.clone();
-            let sr = self.editor.sample_rate();
-            self.task("Exporting Kit...", ctx, move || {
-                let markers = if t.state.markers.len() > 1 {
-                    t.state.markers
-                } else {
-                    vec![0, t.state.audio.len()]
-                };
-                for (i, _) in markers.windows(2).enumerate() {
-                    let name = dir.join(format!("databend_slice_{:03}.wav", i + 1));
-                    if name.exists() {
-                        return Err(format!(
-                            "{} already exists; choose an empty folder",
-                            name.display()
-                        ));
-                    }
-                }
-                for (i, w) in markers.windows(2).enumerate() {
-                    wav::write(
-                        &dir.join(format!("databend_slice_{:03}.wav", i + 1)),
-                        &t.state.audio.slice(w[0]..w[1]),
-                        sr,
-                    )?;
-                }
-                Ok(Job::Saved(format!("Exported {} slices", markers.len() - 1)))
             })
         }
     }
@@ -741,7 +734,7 @@ impl Databend {
                 let logo_response = ui.interact(logo, ui.id().with("logo"), Sense::click());
                 logo_response.context_menu(|ui| {
                     if button(ui, "Export Slice Kit").clicked() {
-                        self.export_kit(ctx);
+                        self.open_kit();
                         ui.close_menu();
                     }
                     if button(ui, "Destroy Selection").clicked() {
@@ -782,13 +775,7 @@ impl Databend {
                     Vec2::new(center_width, 32.0),
                 );
                 ui.scope_builder(egui::UiBuilder::new().max_rect(controls), |ui| {
-                    if self.busy()
-                        || self.modal.is_some()
-                        || self.browser
-                        || self.fx.open
-                        || self.slicing
-                        || self.clear_confirm
-                    {
+                    if self.busy() || self.dialog() {
                         ui.disable();
                     }
                     ui.horizontal(|ui| {
@@ -987,6 +974,7 @@ impl Databend {
             } else {
                 self.fx.open = false;
                 self.slicing = false;
+                self.kit = false;
                 self.browser = false;
                 self.stop();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -1008,7 +996,7 @@ impl Databend {
         if self.busy() || self.clear_confirm {
             return;
         }
-        if self.modal.is_some() || self.browser || self.slicing {
+        if self.modal.is_some() || self.browser || self.slicing || self.kit {
             if action == Some("play") {
                 self.stop();
             }
@@ -1494,8 +1482,7 @@ impl Databend {
                 AMBER,
             );
         }
-        if self.busy() || self.modal.is_some() || self.fx.open || self.browser || self.clear_confirm
-        {
+        if self.busy() || self.dialog() {
             return;
         }
         let pointer = response
@@ -1716,7 +1703,7 @@ impl Databend {
                 ui.close_menu();
             }
             if button(ui, "Export Slice Kit").clicked() {
-                self.export_kit(ctx);
+                self.open_kit();
                 ui.close_menu();
             }
             if button(ui, "Reset Zoom").clicked() {
@@ -1778,13 +1765,7 @@ impl Databend {
     }
     fn slice_toolbar(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
         let t = &mut self.editor.track;
-        if !t.slices
-            || t.selected_slice().is_none()
-            || self.fx.open
-            || self.slicing
-            || self.browser
-            || self.modal.is_some()
-        {
+        if !t.slices || t.selected_slice().is_none() || self.dialog() {
             return;
         }
         let selected = t.selected_slice().unwrap();
@@ -1884,6 +1865,7 @@ impl eframe::App for Databend {
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop();
+        self.save_settings();
         self.window.save(&self.data_dir);
         self.save(true);
         if let Some(thread) = self.save_thread.take() {
@@ -1932,6 +1914,7 @@ impl Databend {
         self.slice_toolbar(ctx, frame);
         self.fx_list(ctx);
         self.slicing(ctx);
+        self.kit_dialog(ctx);
         self.modal(ctx);
         self.browser(ctx);
         if self.clear_confirm {

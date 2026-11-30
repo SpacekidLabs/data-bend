@@ -92,6 +92,34 @@ pub fn encode(sound: &Sound, sr: u32) -> Result<Vec<u8>, String> {
     }
     Ok(out)
 }
+/// 16-bit WAV with INFO tags; empty ones are left out.
+pub fn encode_tagged(sound: &Sound, sr: u32, tags: &[(&[u8; 4], &str)]) -> Result<Vec<u8>, String> {
+    let mut out = encode(sound, sr)?;
+    let mut info = b"INFO".to_vec();
+    for (id, text) in tags.iter().filter(|t| !t.1.is_empty()) {
+        let mut text = text.as_bytes().to_vec();
+        text.push(0);
+        info.extend_from_slice(*id);
+        info.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        if !text.len().is_multiple_of(2) {
+            text.push(0);
+        }
+        info.extend(text);
+    }
+    if info.len() > 4 {
+        out.extend_from_slice(b"LIST");
+        out.extend_from_slice(&(info.len() as u32).to_le_bytes());
+        out.extend(info);
+        let size = u32::try_from(out.len() - 8).map_err(|_| "WAV exceeds RIFF size limit")?;
+        out[4..8].copy_from_slice(&size.to_le_bytes());
+    }
+    Ok(out)
+}
+/// Writes a file that must not exist yet.
+pub fn create(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut f = std::fs::File::create_new(path)?;
+    f.write_all(data)
+}
 pub fn write(path: &Path, sound: &Sound, sr: u32) -> Result<(), String> {
     let data = encode(sound, sr)?;
     atomic_write(path, &data).map_err(|e| e.to_string())

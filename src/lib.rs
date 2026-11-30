@@ -4,6 +4,7 @@ pub mod audition;
 pub mod catalog;
 pub mod dsp;
 pub mod editor;
+pub mod kit;
 pub mod recovery;
 pub mod settings;
 pub mod sound;

@@ -27,6 +27,11 @@ impl App {
         app.frames(3);
         app
     }
+    /// Quits, and starts again with the same data folder.
+    fn relaunch(mut self) -> Self {
+        eframe::App::on_exit(&mut self.app, None);
+        Self::open(self.app.data_dir.clone())
+    }
     fn with_sound(name: &str) -> Self {
         let mut a = Self::new(name);
         let tone: Vec<f32> = (0..48000)
@@ -161,7 +166,7 @@ fn random_changes_every_control_but_the_locked_ones() {
     }
     // The lock is still there at the next launch.
     let dir = a.app.data_dir.clone();
-    let again = App::open(dir.clone());
+    let again = a.relaunch();
     assert!(again.app.settings.locked["bytebeat"].contains("mode"));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -224,7 +229,7 @@ fn favourites_and_recents_come_first_and_are_remembered() {
     a.settle();
     assert_eq!(a.app.settings.recent, ["fold"]);
     let dir = a.app.data_dir.clone();
-    let mut again = App::open(dir.clone());
+    let mut again = a.relaunch();
     again.key(Key::P);
     let y = |a: &App, text: &str| a.find(text).unwrap().top();
     assert!(y(&again, "Favourites") < y(&again, "Recent"));
@@ -269,4 +274,20 @@ fn slices_are_made_and_edited_with_the_controls() {
     assert_eq!(a.app.editor.track.state.markers, [0, 48000]);
     a.key_with(Key::Z, Modifiers::COMMAND);
     assert_eq!(a.app.editor.track.state.markers.len(), 18);
+}
+#[test]
+fn kit_settings_are_kept_between_launches() {
+    let mut a = App::with_sound("kit");
+    a.app.open_kit();
+    a.frames(4);
+    a.click("Normalise each slice");
+    let dir = a.app.data_dir.clone();
+    let out = dir.join("out");
+    a.app.export_kit(out.clone(), &a.ctx.clone());
+    a.settle();
+    assert!(out.join("tone kit/tone_01.wav").exists());
+    let again = a.relaunch();
+    assert!(again.app.settings.kit.normalise);
+    assert_eq!(again.app.settings.kit.folder, Some(out));
+    let _ = std::fs::remove_dir_all(dir);
 }
