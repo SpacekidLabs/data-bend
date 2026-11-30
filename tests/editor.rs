@@ -209,7 +209,7 @@ fn a_multitrack_session_from_2_0_opens_without_losing_audio() {
         let e = loaded.editor;
         assert_eq!(e.sample_rate, 48000);
         assert_eq!(e.threshold, 0.2);
-        assert_eq!(e.track.name, "Loop / 120.wav");
+        assert_eq!(e.track.state.name, "Loop / 120.wav");
         assert_eq!(*e.track.state.audio, saved(1));
         assert_eq!(e.track.state.selection, Some(100..300));
         assert_eq!(e.track.state.markers, [0, 100, 300, 500]);
@@ -278,7 +278,7 @@ fn recovery_stores_audio_once_and_only_when_it_changes() {
     assert!(again.note.is_none());
     assert_eq!(again.editor.sample_rate, 48000);
     assert_eq!(again.editor.threshold, 0.3);
-    assert_eq!(again.editor.track.name, "source.wav");
+    assert_eq!(again.editor.track.state.name, "source.wav");
     assert_eq!(again.editor.track.zoom, [0.1, 0.9]);
     assert_eq!(again.editor.track.state.selection, Some(100..300));
     assert_eq!(again.editor.track.state.markers, [0, 100, 48000]);
@@ -332,6 +332,37 @@ fn a_crash_at_any_point_of_a_save_leaves_the_last_state_readable() {
     }
     let lost = recovery::load(&dir, 48000);
     assert!(lost.note.unwrap().contains("recovery-unreadable.json"));
-    assert_eq!(lost.editor.track.name, "a.wav");
+    assert_eq!(lost.editor.track.state.name, "a.wav");
     let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn undo_after_loading_brings_back_audio_name_and_markers() {
+    let mut t = Track::new();
+    t.load(vec![0.1; 1000], "first.wav".into());
+    t.replace(0..10, vec![0.9; 10], false);
+    // Detected markers and the slice view are not undo steps of their own.
+    t.state.markers = vec![0, 400, 1000];
+    t.slices = true;
+    t.load(vec![0.2; 500], "second.wav".into());
+    assert_eq!(t.state.name, "second.wav");
+    assert!(t.state.markers.is_empty() && !t.slices);
+    t.undo();
+    assert_eq!(t.state.name, "first.wav");
+    assert_eq!(t.state.audio.len(), 1000);
+    assert_eq!(t.state.audio[0], 0.9);
+    assert_eq!(t.state.markers, [0, 400, 1000]);
+    assert!(t.slices);
+    // Earlier edits can still be undone, without leaving the slice view.
+    t.undo();
+    assert_eq!(t.state.audio[0], 0.1);
+    assert!(t.slices);
+    t.redo();
+    t.redo();
+    assert_eq!(t.state.name, "second.wav");
+    assert_eq!(t.state.audio.len(), 500);
+    assert!(!t.slices);
+    t.undo();
+    t.undo();
+    t.undo();
+    assert!(t.state.audio.is_empty());
 }

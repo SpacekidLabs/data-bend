@@ -183,7 +183,7 @@ fn migrate(old: Multitrack, path: &Path, dir: &Path) -> (Editor, Option<String>)
         if Some(i) == active {
             editor.track = Track::new();
             let track = &mut editor.track;
-            track.name = t.name;
+            track.state.name = t.name;
             track.zoom = t.zoom;
             track.slices = t.slices;
             track.state.audio = Arc::new(audio);

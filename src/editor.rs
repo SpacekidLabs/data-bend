@@ -10,10 +10,16 @@ pub struct Snapshot {
     pub selection: Option<Range<usize>>,
     pub markers: Vec<usize>,
     pub fades: [usize; 2],
+    pub name: String,
+    /// The slice view as it was, brought back when undo or redo crosses a load.
+    #[serde(default)]
+    pub slices: bool,
+    /// Which load this state belongs to.
+    #[serde(skip)]
+    pub loaded: usize,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Track {
-    pub name: String,
     pub state: Snapshot,
     pub zoom: [f64; 2],
     pub slices: bool,
@@ -36,9 +42,11 @@ impl Track {
             selection: None,
             markers: vec![],
             fades: [0, 0],
+            name: "Untitled".into(),
+            slices: false,
+            loaded: 0,
         };
         Self {
-            name: "Untitled".into(),
             state: state.clone(),
             zoom: [0.0, 1.0],
             slices: false,
@@ -74,31 +82,52 @@ impl Track {
     }
     pub fn undo(&mut self) {
         if self.history_index > 0 {
-            self.history_index -= 1;
-            self.state = self.history[self.history_index].clone();
-            self.unfaded = None;
+            self.go_to(self.history_index - 1);
         }
     }
     pub fn redo(&mut self) {
         if self.history_index + 1 < self.history.len() {
-            self.history_index += 1;
-            self.state = self.history[self.history_index].clone();
-            self.unfaded = None;
+            self.go_to(self.history_index + 1);
         }
     }
+    fn go_to(&mut self, index: usize) {
+        self.keep_view();
+        self.history_index = index;
+        let loaded = self.state.loaded;
+        self.state = self.history[index].clone();
+        self.unfaded = None;
+        if self.state.loaded != loaded {
+            self.slices = self.state.slices;
+            self.zoom = [0.0, 1.0];
+        }
+    }
+    /// Crossing a load brings back markers and the slice view, even those that
+    /// were never an undo step of their own.
+    fn keep_view(&mut self) {
+        let markers = self.state.markers.clone();
+        let step = &mut self.history[self.history_index];
+        if Arc::ptr_eq(&step.audio, &self.state.audio) {
+            step.markers = markers;
+        }
+        step.slices = self.slices;
+    }
+    /// Replaces the sound. Undo brings back the previous one.
     pub fn load(&mut self, audio: Vec<f32>, name: String) {
+        self.keep_view();
+        let loaded = self.history.iter().map(|s| s.loaded).max().unwrap_or(0) + 1;
         self.state = Snapshot {
             audio: Arc::new(audio),
             selection: None,
             markers: vec![],
             fades: [0, 0],
+            name,
+            slices: false,
+            loaded,
         };
-        self.name = name;
         self.zoom = [0.0, 1.0];
         self.slices = false;
         self.unfaded = None;
-        self.history = vec![self.state.clone()];
-        self.history_index = 0;
+        self.checkpoint();
     }
     pub fn replace(&mut self, range: Range<usize>, processed: Vec<f32>, adjust_selection: bool) {
         let range = range.start.min(self.state.audio.len())..range.end.min(self.state.audio.len());

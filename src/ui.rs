@@ -1925,7 +1925,7 @@ impl eframe::App for Databend {
                 self.load(path, false, ctx);
             }
         }
-        crate::window_chrome::show(ctx, &self.editor.track.name);
+        crate::window_chrome::show(ctx, &self.editor.track.state.name);
         self.header(ctx, frame);
         self.minimap(ctx);
         egui::CentralPanel::default()
@@ -1945,7 +1945,10 @@ impl eframe::App for Databend {
                 .resizable(false)
                 .collapsible(false)
                 .show(ctx, |ui| {
-                    ui.label(format!("Clear all audio from {}?", self.editor.track.name));
+                    ui.label(format!(
+                        "Clear all audio from {}?",
+                        self.editor.track.state.name
+                    ));
                     ui.horizontal(|ui| {
                         if button(ui, "Cancel").clicked() {
                             self.clear_confirm = false;
