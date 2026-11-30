@@ -5,6 +5,7 @@ use crate::{
     dsp,
     editor::Editor,
     recovery,
+    settings::Settings,
     sound::Sound,
     wav,
     window_state::WindowState,
@@ -16,6 +17,9 @@ use std::{
     sync::{Arc, mpsc},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+mod controls;
+#[cfg(test)]
+mod tests;
 const BG: Color32 = Color32::from_rgb(7, 7, 9);
 const SURFACE: Color32 = Color32::from_rgb(18, 18, 22);
 const BORDER: Color32 = Color32::from_rgb(36, 36, 44);
@@ -219,6 +223,7 @@ pub struct Databend {
     dirty: bool,
     last_save: Instant,
     data_dir: PathBuf,
+    settings: Settings,
     window: WindowState,
     window_changed: Option<Instant>,
 }
@@ -229,8 +234,20 @@ impl Databend {
         window: WindowState,
         file: Option<PathBuf>,
     ) -> Self {
-        theme(&cc.egui_ctx);
-        let (audio, error) = match Audio::new() {
+        let mut app = Self::build(&cc.egui_ctx, Audio::new(), data_dir, window);
+        if let Some(path) = file {
+            app.load(path, false, &cc.egui_ctx);
+        }
+        app
+    }
+    fn build(
+        ctx: &egui::Context,
+        audio: Result<Audio, String>,
+        data_dir: PathBuf,
+        window: WindowState,
+    ) -> Self {
+        theme(ctx);
+        let (audio, error) = match audio {
             Ok(a) => (Some(a), None),
             Err(e) => (None, Some(e)),
         };
@@ -282,20 +299,27 @@ impl Databend {
             persist_error,
             dirty: false,
             last_save: Instant::now(),
+            settings: Settings::load(&data_dir),
             data_dir,
             window,
             window_changed: None,
         };
         app.refresh_folder();
-        if let Some(path) = file {
-            app.load(path, false, &cc.egui_ctx);
-        }
         app
     }
     fn save(&mut self, last: bool) {
         let mut editor = self.editor.clone();
         editor.track.history.clear();
         let _ = self.save_sender.send(Save { editor, last });
+    }
+    fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings != before
+            && let Err(e) = self.settings.save(&self.data_dir)
+        {
+            self.status(format!("Settings not saved: {e}"));
+        }
     }
     /// Keeps track of where the window is, and saves it once it has settled.
     fn remember_window(&mut self, ctx: &egui::Context) {
@@ -662,7 +686,7 @@ impl Databend {
         self.stop();
         self.status("Effect cancelled");
     }
-    fn header(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn header(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
         egui::TopBottomPanel::top("header")
             .exact_height(56.0)
             .frame(
@@ -861,7 +885,7 @@ impl Databend {
                 }
             });
     }
-    fn start_drag(&mut self, frame: &eframe::Frame) {
+    fn start_drag(&mut self, frame: Option<&eframe::Frame>) {
         let t = &self.editor.track;
         let range = t.range();
         if range.is_empty() {
@@ -873,7 +897,7 @@ impl Databend {
             &t.state.audio.slice(range),
             self.editor.sample_rate(),
         )
-        .and_then(|_| native_drag(frame, &path))
+        .and_then(|_| native_drag(frame.ok_or("No window")?, &path))
         {
             Ok(()) => self.status("Dragging WAV to DAW"),
             Err(e) => self.status(e),
@@ -1114,77 +1138,18 @@ impl Databend {
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(10.0);
-                ui.scope(|ui| {
-                    for (key, c) in &modal.processor.controls {
-                        ui.label(
-                            RichText::new(c["label"].as_str().unwrap_or(key))
-                                .monospace()
-                                .size(12.0)
-                                .color(MUTED),
-                        );
-                        if c["type"] == "select" {
-                            let mut value = modal.params[key].as_str().unwrap_or("").to_owned();
-                            let options = c["options"].as_array().unwrap();
-                            let label = options
-                                .iter()
-                                .find(|x| x["value"] == value)
-                                .and_then(|x| x["label"].as_str())
-                                .unwrap_or(&value)
-                                .to_owned();
-                            egui::ComboBox::from_id_salt(key)
-                                .selected_text(label)
-                                .width(ui.available_width())
-                                .show_ui(ui, |ui| {
-                                    for o in options {
-                                        ui.selectable_value(
-                                            &mut value,
-                                            o["value"].as_str().unwrap().into(),
-                                            o["label"].as_str().unwrap(),
-                                        );
-                                    }
-                                });
-                            modal.params[key] = value.into();
-                        } else {
-                            let mut value = modal.params[key].as_f64().unwrap_or(0.0);
-                            ui.spacing_mut().slider_width = ui.available_width() - 60.0;
-                            ui.add(
-                                egui::Slider::new(
-                                    &mut value,
-                                    c["min"].as_f64().unwrap()..=c["max"].as_f64().unwrap(),
-                                )
-                                .step_by(c["step"].as_f64().unwrap_or(1.0)),
-                            );
-                            modal.params[key] = value.into();
-                            let auto_key = format!("{key}_automation");
-                            let mut auto = modal.params[&auto_key]
-                                .as_str()
-                                .unwrap_or("none")
-                                .to_owned();
-                            egui::ComboBox::from_id_salt(&auto_key)
-                                .selected_text(match auto.as_str() {
-                                    "none" => "Manual",
-                                    "ramp-up" => "Ramp Up",
-                                    "ramp-down" => "Ramp Down",
-                                    "lfo-slow" => "LFO Slow",
-                                    "lfo-fast" => "LFO Fast",
-                                    _ => "Chaos",
-                                })
-                                .width(ui.available_width())
-                                .show_ui(ui, |ui| {
-                                    for (v, label) in [
-                                        ("none", "Manual"),
-                                        ("ramp-up", "Ramp Up"),
-                                        ("ramp-down", "Ramp Down"),
-                                        ("lfo-slow", "LFO Slow"),
-                                        ("lfo-fast", "LFO Fast"),
-                                        ("chaos", "Chaos"),
-                                    ] {
-                                        ui.selectable_value(&mut auto, v.into(), label);
-                                    }
-                                });
-                            modal.params[auto_key] = auto.into();
-                        }
-                        ui.add_space(12.0);
+                let mut locked = self
+                    .settings
+                    .locked
+                    .get(&modal.processor.id)
+                    .cloned()
+                    .unwrap_or_default();
+                controls::controls(ui, &modal.processor, &mut modal.params, &mut locked);
+                self.change_settings(|s| {
+                    if locked.is_empty() {
+                        s.locked.remove(&modal.processor.id);
+                    } else {
+                        s.locked.insert(modal.processor.id.clone(), locked.clone());
                     }
                 });
                 if self.editor.track.state.audio.is_stereo() {
@@ -1205,22 +1170,7 @@ impl Databend {
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.scope(|ui| {
-                        if !modal.processor.controls.is_empty() && button(ui, "Random").clicked() {
-                            let mut rng = dsp::Random::new(seed());
-                            for (key, c) in &modal.processor.controls {
-                                if c["type"] != "select" {
-                                    let min = c["min"].as_f64().unwrap();
-                                    let max = c["max"].as_f64().unwrap();
-                                    let step = c["step"].as_f64().unwrap_or(1.0);
-                                    modal.params[key] = (min
-                                        + (rng.next() * ((max - min) / step + 1.0)).floor() * step)
-                                        .clamp(min, max)
-                                        .into();
-                                    modal.params[format!("{key}_automation")] =
-                                        Value::String("none".into());
-                                }
-                            }
-                        }
+                        controls::random(ui, &modal.processor, &mut modal.params, &locked, seed());
                         if button(
                             ui,
                             if modal.effect.enabled() {
@@ -1861,7 +1811,7 @@ impl Databend {
                 }
             });
     }
-    fn slice_toolbar(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn slice_toolbar(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
         let t = &mut self.editor.track;
         if !t.slices
             || t.selected_slice().is_none()
@@ -1947,6 +1897,20 @@ impl Databend {
 }
 impl eframe::App for Databend {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.frame(ctx, Some(frame));
+    }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop();
+        self.window.save(&self.data_dir);
+        self.save(true);
+        if let Some(thread) = self.save_thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+impl Databend {
+    /// One frame of the app. There is no eframe frame in tests.
+    fn frame(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
         self.poll();
         if let Some(e) = self.audio.as_ref().and_then(Audio::error) {
             self.stop();
@@ -2039,14 +2003,6 @@ impl eframe::App for Databend {
         }
         if Instant::now() > self.status_until && !self.playing() && !self.busy() {
             self.status = "Ready".into();
-        }
-    }
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.stop();
-        self.window.save(&self.data_dir);
-        self.save(true);
-        if let Some(thread) = self.save_thread.take() {
-            let _ = thread.join();
         }
     }
 }

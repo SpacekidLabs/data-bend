@@ -1,5 +1,7 @@
+use crate::dsp::Random;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Processor {
@@ -52,4 +54,46 @@ impl Processor {
         }
         Ok(())
     }
+}
+impl Processor {
+    /// New settings for every control that isn't locked, within the ranges the catalog
+    /// marks as useful, or the whole range where it marks none.
+    pub fn randomize(&self, params: &mut Value, locked: &BTreeSet<String>, rng: &mut Random) {
+        for (key, c) in &self.controls {
+            if locked.contains(key) {
+                continue;
+            }
+            // Try to land on something else than before.
+            for _ in 0..8 {
+                let value = random_value(c, rng);
+                if value != params[key] {
+                    params[key] = value;
+                    break;
+                }
+            }
+            if c["type"] != "select" {
+                params[format!("{key}_automation")] = "none".into();
+            }
+        }
+    }
+}
+fn random_value(c: &Value, rng: &mut Random) -> Value {
+    if let Some(options) = c["options"].as_array() {
+        return options[rng.index(options.len())]["value"].clone();
+    }
+    let number = |v: &Value, default: f64| v.as_f64().unwrap_or(default);
+    let (min, max) = (number(&c["min"], 0.0), number(&c["max"], 1.0));
+    let step = number(&c["step"], 1.0);
+    let low = number(&c["random"][0], min);
+    let high = number(&c["random"][1], max);
+    let x = rng.next();
+    let value = if c["randomLog"] == true {
+        low * (high / low).powf(x)
+    } else {
+        low + (high - low + step) * x - step * 0.5
+    };
+    let stepped = min + ((value - min) / step).round() * step;
+    // Without this, 0.1 steps show as 0.30000000000000004.
+    let rounded = (stepped * 1e6).round() / 1e6;
+    rounded.clamp(low.max(min), high.min(max)).into()
 }

@@ -10,7 +10,11 @@
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 8
+        "defaultValue": 8,
+        "random": [
+          2,
+          8
+        ]
       }
     }
   },
@@ -25,14 +29,22 @@
         "min": 1,
         "max": 50,
         "step": 1,
-        "defaultValue": 10
+        "defaultValue": 10,
+        "random": [
+          2,
+          12
+        ]
       },
       "folds": {
         "label": "Folds",
         "min": 1,
         "max": 20,
         "step": 1,
-        "defaultValue": 5
+        "defaultValue": 5,
+        "random": [
+          1,
+          5
+        ]
       }
     }
   },
@@ -47,14 +59,22 @@
         "min": 1,
         "max": 20,
         "step": 0.1,
-        "defaultValue": 10
+        "defaultValue": 10,
+        "random": [
+          2,
+          20
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.5,
+          1
+        ]
       }
     }
   },
@@ -69,21 +89,33 @@
         "min": 4,
         "max": 64,
         "step": 4,
-        "defaultValue": 16
+        "defaultValue": 16,
+        "random": [
+          4,
+          48
+        ]
       },
       "reps": {
         "label": "Repetitions",
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 4
+        "defaultValue": 4,
+        "random": [
+          2,
+          16
+        ]
       },
       "chance": {
         "label": "Chance",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.3,
+          1
+        ]
       }
     }
   },
@@ -98,14 +130,22 @@
         "min": 0,
         "max": 255,
         "step": 1,
-        "defaultValue": 42
+        "defaultValue": 42,
+        "random": [
+          1,
+          127
+        ]
       },
       "noiseChance": {
         "label": "Glitch Chance",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.25
+        "defaultValue": 0.25,
+        "random": [
+          0.02,
+          0.2
+        ]
       }
     }
   },
@@ -142,14 +182,22 @@
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 8
+        "defaultValue": 8,
+        "random": [
+          3,
+          12
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          0.6
+        ]
       }
     }
   },
@@ -164,14 +212,22 @@
         "min": 2,
         "max": 32,
         "step": 1,
-        "defaultValue": 8
+        "defaultValue": 8,
+        "random": [
+          2,
+          9
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          0.7
+        ]
       }
     }
   },
@@ -186,7 +242,11 @@
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 3
+        "defaultValue": 3,
+        "random": [
+          2,
+          6
+        ]
       }
     }
   },
@@ -201,7 +261,11 @@
         "min": 2,
         "max": 8,
         "step": 1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          2,
+          6
+        ]
       }
     }
   },
@@ -223,7 +287,11 @@
         "min": 1,
         "max": 32,
         "step": 1,
-        "defaultValue": 8
+        "defaultValue": 8,
+        "random": [
+          1,
+          16
+        ]
       }
     }
   },
@@ -238,7 +306,11 @@
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          2,
+          6
+        ]
       }
     }
   },
@@ -253,7 +325,11 @@
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          2,
+          8
+        ]
       }
     }
   },
@@ -268,7 +344,11 @@
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          2,
+          12
+        ]
       }
     }
   },
@@ -283,14 +363,22 @@
         "min": 1,
         "max": 500,
         "step": 1,
-        "defaultValue": 10
+        "defaultValue": 10,
+        "random": [
+          1,
+          60
+        ]
       },
       "maxLength": {
         "label": "Max Length (smps)",
         "min": 10,
         "max": 8000,
         "step": 10,
-        "defaultValue": 2000
+        "defaultValue": 2000,
+        "random": [
+          200,
+          3000
+        ]
       }
     }
   },
@@ -305,7 +393,11 @@
         "min": 0.01,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.02,
+          0.3
+        ]
       }
     }
   },
@@ -327,7 +419,12 @@
         "min": 20,
         "max": 5000,
         "step": 1,
-        "defaultValue": 440
+        "defaultValue": 440,
+        "random": [
+          40,
+          2000
+        ],
+        "randomLog": true
       },
       "modDepth": {
         "label": "Mod Depth",
@@ -341,7 +438,11 @@
         "min": 0.1,
         "max": 20,
         "step": 0.1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          0.1,
+          12
+        ]
       }
     }
   },
@@ -356,21 +457,34 @@
         "min": 30,
         "max": 4000,
         "step": 1,
-        "defaultValue": 150
+        "defaultValue": 150,
+        "random": [
+          40,
+          2000
+        ],
+        "randomLog": true
       },
       "feedback": {
         "label": "Feedback",
         "min": 0.1,
         "max": 0.99,
         "step": 0.01,
-        "defaultValue": 0.85
+        "defaultValue": 0.85,
+        "random": [
+          0.5,
+          0.96
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.4,
+          1
+        ]
       }
     }
   },
@@ -385,14 +499,22 @@
         "min": 0.1,
         "max": 5,
         "step": 0.1,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.5,
+          3
+        ]
       },
       "curve": {
         "label": "Curve",
         "min": 0.2,
         "max": 5,
         "step": 0.1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          0.5,
+          4
+        ]
       }
     }
   },
@@ -407,7 +529,11 @@
         "min": 4,
         "max": 256,
         "step": 4,
-        "defaultValue": 32
+        "defaultValue": 32,
+        "random": [
+          8,
+          256
+        ]
       },
       "feedback": {
         "label": "Feedback",
@@ -421,7 +547,11 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.5,
+          1
+        ]
       }
     }
   },
@@ -436,21 +566,33 @@
         "min": 0.1,
         "max": 10,
         "step": 0.1,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.1,
+          6
+        ]
       },
       "depth": {
         "label": "Depth",
         "min": 0.1,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.7
+        "defaultValue": 0.7,
+        "random": [
+          0.4,
+          1
+        ]
       },
       "feedback": {
         "label": "Feedback",
         "min": 0,
         "max": 0.9,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          0.85
+        ]
       }
     }
   },
@@ -465,21 +607,34 @@
         "min": 10,
         "max": 2000,
         "step": 1,
-        "defaultValue": 250
+        "defaultValue": 250,
+        "random": [
+          30,
+          800
+        ],
+        "randomLog": true
       },
       "feedback": {
         "label": "Feedback",
         "min": 0,
         "max": 0.9,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          0.75
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.3,
+          0.6
+        ]
       }
     }
   },
@@ -494,14 +649,22 @@
         "min": 0.1,
         "max": 0.99,
         "step": 0.01,
-        "defaultValue": 0.7
+        "defaultValue": 0.7,
+        "random": [
+          0.4,
+          0.95
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.4
+        "defaultValue": 0.4,
+        "random": [
+          0.3,
+          0.8
+        ]
       }
     }
   },
@@ -516,7 +679,11 @@
         "min": 50,
         "max": 1000,
         "step": 10,
-        "defaultValue": 300
+        "defaultValue": 300,
+        "random": [
+          80,
+          700
+        ]
       },
       "pitchShift": {
         "label": "Pitch Shift (Semitones)",
@@ -530,14 +697,22 @@
         "min": 0,
         "max": 0.95,
         "step": 0.01,
-        "defaultValue": 0.6
+        "defaultValue": 0.6,
+        "random": [
+          0.3,
+          0.85
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.3,
+          0.7
+        ]
       }
     }
   },
@@ -552,14 +727,22 @@
         "min": 2,
         "max": 12,
         "step": 1,
-        "defaultValue": 6
+        "defaultValue": 6,
+        "random": [
+          3,
+          12
+        ]
       },
       "gain": {
         "label": "Feedback Gain (g)",
         "min": 0.05,
         "max": 0.95,
         "step": 0.01,
-        "defaultValue": 0.65
+        "defaultValue": 0.65,
+        "random": [
+          0.4,
+          0.9
+        ]
       },
       "stretch": {
         "label": "Delay Line Multiplier",
@@ -581,14 +764,23 @@
         "min": 0.1,
         "max": 20,
         "step": 0.1,
-        "defaultValue": 5
+        "defaultValue": 5,
+        "random": [
+          0.3,
+          6
+        ],
+        "randomLog": true
       },
       "feedback": {
         "label": "Feedback Amount",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.35
+        "defaultValue": 0.35,
+        "random": [
+          0,
+          0.7
+        ]
       },
       "derivative": {
         "type": "select",
@@ -624,14 +816,22 @@
         "min": 1,
         "max": 8,
         "step": 1,
-        "defaultValue": 3
+        "defaultValue": 3,
+        "random": [
+          1,
+          5
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          0.7
+        ]
       }
     }
   },
@@ -646,21 +846,34 @@
         "min": 40,
         "max": 1000,
         "step": 1,
-        "defaultValue": 110
+        "defaultValue": 110,
+        "random": [
+          40,
+          600
+        ],
+        "randomLog": true
       },
       "decay": {
         "label": "Resonance / Decay",
         "min": 0.5,
         "max": 0.99,
         "step": 0.01,
-        "defaultValue": 0.95
+        "defaultValue": 0.95,
+        "random": [
+          0.8,
+          0.99
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.6
+        "defaultValue": 0.6,
+        "random": [
+          0.4,
+          0.9
+        ]
       }
     }
   },
@@ -675,14 +888,22 @@
         "min": 1.5,
         "max": 10,
         "step": 0.1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          1.5,
+          6
+        ]
       },
       "grainSize": {
         "label": "Grain Size (ms)",
         "min": 10,
         "max": 200,
         "step": 1,
-        "defaultValue": 50
+        "defaultValue": 50,
+        "random": [
+          15,
+          200
+        ]
       }
     }
   },
@@ -704,7 +925,11 @@
         "min": 10,
         "max": 200,
         "step": 1,
-        "defaultValue": 50
+        "defaultValue": 50,
+        "random": [
+          15,
+          150
+        ]
       }
     }
   },
@@ -719,14 +944,22 @@
         "min": 10,
         "max": 500,
         "step": 1,
-        "defaultValue": 100
+        "defaultValue": 100,
+        "random": [
+          30,
+          400
+        ]
       },
       "jitter": {
         "label": "Jitter (%)",
         "min": 0,
         "max": 100,
         "step": 1,
-        "defaultValue": 15
+        "defaultValue": 15,
+        "random": [
+          5,
+          100
+        ]
       }
     }
   },
@@ -748,14 +981,22 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.3,
+          1
+        ]
       },
       "mix": {
         "label": "Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.7
+        "defaultValue": 0.7,
+        "random": [
+          0.5,
+          1
+        ]
       }
     }
   },
@@ -777,14 +1018,23 @@
         "min": 50,
         "max": 15000,
         "step": 10,
-        "defaultValue": 2000
+        "defaultValue": 2000,
+        "random": [
+          200,
+          5000
+        ],
+        "randomLog": true
       },
       "q": {
         "label": "Q",
         "min": 0.1,
         "max": 30,
         "step": 0.1,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.5,
+          10
+        ]
       }
     }
   },
@@ -825,14 +1075,22 @@
         "min": 2,
         "max": 25,
         "step": 1,
-        "defaultValue": 10
+        "defaultValue": 10,
+        "random": [
+          4,
+          20
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.7
+        "defaultValue": 0.7,
+        "random": [
+          0.5,
+          1
+        ]
       }
     }
   },
@@ -876,14 +1134,22 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.1
+        "defaultValue": 0.1,
+        "random": [
+          0.05,
+          0.5
+        ]
       },
       "phase": {
         "label": "Phase Corruption",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.2
+        "defaultValue": 0.2,
+        "random": [
+          0.05,
+          0.6
+        ]
       },
       "shuffle": {
         "label": "Packet Shuffle",
@@ -927,21 +1193,33 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.1
+        "defaultValue": 0.1,
+        "random": [
+          0.05,
+          0.4
+        ]
       },
       "quantize": {
         "label": "Quantize Bits",
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 6
+        "defaultValue": 6,
+        "random": [
+          3,
+          9
+        ]
       },
       "jitter": {
         "label": "Scale Jitter",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.2
+        "defaultValue": 0.2,
+        "random": [
+          0.1,
+          1
+        ]
       }
     }
   },
@@ -978,14 +1256,22 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.05
+        "defaultValue": 0.05,
+        "random": [
+          0.01,
+          0.3
+        ]
       },
       "smear": {
         "label": "Coefficient Smear",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5
+        "defaultValue": 0.5,
+        "random": [
+          0.2,
+          1
+        ]
       }
     }
   },
@@ -1022,14 +1308,22 @@
         "min": 1,
         "max": 8,
         "step": 1,
-        "defaultValue": 2
+        "defaultValue": 2,
+        "random": [
+          1,
+          6
+        ]
       },
       "mix": {
         "label": "Dry/Wet Mix",
         "min": 0,
         "max": 1,
         "step": 0.05,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.5,
+          1
+        ]
       }
     }
   },
@@ -1066,21 +1360,33 @@
         "min": 1,
         "max": 8,
         "step": 1,
-        "defaultValue": 3
+        "defaultValue": 3,
+        "random": [
+          1,
+          6
+        ]
       },
       "gain": {
         "label": "Fold Gain",
         "min": 1,
         "max": 20,
         "step": 0.1,
-        "defaultValue": 5
+        "defaultValue": 5,
+        "random": [
+          1.5,
+          12
+        ]
       },
       "folds": {
         "label": "Max Folds",
         "min": 1,
         "max": 8,
         "step": 1,
-        "defaultValue": 3
+        "defaultValue": 3,
+        "random": [
+          1,
+          5
+        ]
       }
     }
   },
@@ -1124,7 +1430,11 @@
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 4
+        "defaultValue": 4,
+        "random": [
+          2,
+          5
+        ]
       }
     }
   },
@@ -1161,14 +1471,22 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.1
+        "defaultValue": 0.1,
+        "random": [
+          0.02,
+          0.4
+        ]
       },
       "entropy": {
         "label": "Entropy Injection",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.05
+        "defaultValue": 0.05,
+        "random": [
+          0.01,
+          0.25
+        ]
       }
     }
   },
@@ -1229,14 +1547,22 @@
         "min": 1,
         "max": 20,
         "step": 1,
-        "defaultValue": 8
+        "defaultValue": 8,
+        "random": [
+          2,
+          14
+        ]
       },
       "featureWeight": {
         "label": "Feature Weight",
         "min": 0,
         "max": 2,
         "step": 0.1,
-        "defaultValue": 1
+        "defaultValue": 1,
+        "random": [
+          0.3,
+          2
+        ]
       }
     }
   }

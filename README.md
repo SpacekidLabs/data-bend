@@ -54,6 +54,8 @@ A file keeps its own sample rate (8 to 384 kHz) through editing and export; only
 
 Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
+Random picks new settings, menus included, from ranges that work for each processor; Lock next to a control keeps it as it is. Locks are remembered.
+
 A processed region is blended into its neighbours over 2 ms at each edge. Choose Hard Cuts in the logo's context menu to paste it as it is. Loops fade over the same time into what leads up to the loop start, during playback only.
 
 Recovery data is saved to `~/Library/Application Support/DATABEND/`: the state in `recovery.json` and the audio next to it as a 32-bit float WAV, written only when the audio changed. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Loading a file is an undo step too. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, selection, markers and folder are. A session from 2.0 with several tracks opens its active track; the others are written to `recovered-tracks/` as WAV, and the old file is kept as `recovery-2.0.json`.
