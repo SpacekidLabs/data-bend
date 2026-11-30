@@ -35,6 +35,29 @@ impl Step {
             seed: (rng.next() * u32::MAX as f64) as u32,
         }
     }
+    /// The processor's name, and its settings in one line.
+    pub fn describe(&self) -> (String, String) {
+        let Some(p) = catalog::all().iter().find(|p| p.id == self.id) else {
+            return (self.id.clone(), String::new());
+        };
+        let settings: Vec<String> = p
+            .controls
+            .iter()
+            .map(|(key, c)| {
+                let value = &self.params[key];
+                let option = c["options"]
+                    .as_array()
+                    .and_then(|o| o.iter().find(|o| o["value"] == *value))
+                    .and_then(|o| o["label"].as_str());
+                let label = c["label"].as_str().unwrap_or(key);
+                match option {
+                    Some(name) => format!("{label} {name}"),
+                    None => format!("{label} {}", value.as_f64().unwrap_or(0.0)),
+                }
+            })
+            .collect();
+        (p.title.clone(), settings.join(", "))
+    }
     /// The step on a region of its own, at the region's loudness.
     pub fn render(&self, input: &Sound, sr: u32, linked: bool) -> Result<Sound, String> {
         let out = dsp::process_sound(&self.id, input, sr, &self.params, self.seed, linked)?;

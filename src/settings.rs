@@ -16,6 +16,8 @@ pub struct Settings {
     pub recent: Vec<String>,
     pub grid: Grid,
     pub kit: Kit,
+    /// Steps in a random chain.
+    pub chain: ChainLength,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,6 +36,13 @@ impl Default for Grid {
             bpm: 120.0,
             beats: 1.0,
         }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChainLength(pub usize);
+impl Default for ChainLength {
+    fn default() -> Self {
+        Self(3)
     }
 }
 impl Settings {

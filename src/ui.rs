@@ -969,6 +969,7 @@ impl Databend {
                 (egui::Key::A, "dry"),
                 (egui::Key::M, "marker"),
                 (egui::Key::L, "lock"),
+                (egui::Key::C, "chain"),
                 (egui::Key::F11, "fullscreen"),
             ] {
                 if i.consume_key(egui::Modifiers::NONE, key) {
@@ -1016,6 +1017,7 @@ impl Databend {
             Some("load") => self.open_file(ctx),
             Some("export") => self.export(ctx),
             Some("slices") => self.toggle_slices(ctx),
+            Some("chain") => self.open_chain(),
             Some("lock") if self.editor.track.slices => {
                 if let Some(slice) = self.editor.track.selected_slice() {
                     self.editor.track.toggle_lock(slice);

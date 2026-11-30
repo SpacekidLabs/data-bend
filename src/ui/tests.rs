@@ -314,3 +314,46 @@ fn every_slice_is_processed_from_the_toolbar() {
     a.key_with(Key::Z, Modifiers::COMMAND);
     assert_eq!(a.app.editor.track.state.audio, before);
 }
+#[test]
+fn a_chain_is_rolled_partly_rerolled_and_committed_as_one_step() {
+    let mut a = App::with_sound("chain");
+    a.app.editor.track.state.selection = Some(5000..40000);
+    let before = a.app.editor.track.state.audio.clone();
+    let steps = a.app.editor.track.history.len();
+    a.key(Key::C);
+    let chain = |a: &App| a.app.modal.as_ref().unwrap().chain.clone();
+    let first = chain(&a);
+    assert_eq!(first.len(), 3);
+    for step in &first {
+        assert!(a.texts().iter().any(|t| t.0.ends_with(&step.describe().0)));
+    }
+    // The first Reroll button belongs to the first step.
+    let reroll = a.texts().into_iter().find(|t| t.0 == "Reroll").unwrap().1;
+    a.click_at(reroll.center());
+    let second = chain(&a);
+    assert_ne!(second[0], first[0]);
+    assert_eq!(second[1..], first[1..]);
+    a.click("Reroll All");
+    let third = chain(&a);
+    assert!(third.iter().zip(&second).all(|(x, y)| x != y));
+    // A chain whose result is known, for the rest.
+    let step = |id: &str| crate::audition::Step {
+        id: id.into(),
+        params: serde_json::json!({"gain":10,"folds":5}),
+        seed: 1,
+    };
+    a.app.modal.as_mut().unwrap().chain = vec![step("reverse"), step("fold"), step("reverse")];
+    a.frames(2);
+    a.click("Commit");
+    a.settle();
+    let track = &a.app.editor.track;
+    assert_eq!(track.history.len(), steps + 1);
+    let region = before.slice(5000..40000);
+    let expected = step("fold").render(&region, 48000, true).unwrap();
+    for i in 200..34800 {
+        let got = track.state.audio.channel(0)[5000 + i];
+        assert!((got - expected.channel(0)[i]).abs() < 1e-3, "{i}");
+    }
+    a.key_with(Key::Z, Modifiers::COMMAND);
+    assert_eq!(a.app.editor.track.state.audio, before);
+}

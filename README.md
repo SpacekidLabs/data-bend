@@ -56,6 +56,8 @@ P opens the FX list. Type a few letters and press Enter, or move with the arrow 
 
 T shows the slices, and detects them the first time. Double-click adds a marker, or removes the one under the pointer; drag moves it; M puts one at the playhead. Split and Merge in the slice toolbar work on the selected slice. Grid slices to equal parts or to beats at a tempo. Changing the threshold detects again around the markers you placed, moved or removed, and can be undone.
 
+Random Chain (C, or in the FX list) puts up to eight random processors in a row on the selection. It shows each step with its settings; reroll one or all, audition, and commit the chain as one undo step.
+
 With slices showing, an effect can be applied to each slice by itself: the same settings, random settings per slice, or a random processor per slice (Each Slice in the slice toolbar). Markers follow changes in length, L locks a slice out, Audition plays the whole result, and it is one undo step. A slice a processor can't work on stays as it is.
 
 Export Slice Kit, in the logo's and the waveform's context menu, writes each slice to its own WAV. It can name the files and a folder (`{name}`, `{n}`), trim silence, fade, normalise and write tags. The settings are remembered, silent slices are left out when trimming, and no file is ever overwritten.

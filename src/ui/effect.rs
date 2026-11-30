@@ -21,6 +21,8 @@ pub struct Modal {
     pub params: Value,
     pub effect: EffectSession,
     pub scope: Scope,
+    /// The steps of a random chain. Empty for a single effect.
+    pub chain: Vec<Step>,
     seed: u32,
     pub preview_due: Instant,
     pub dry: bool,
@@ -28,11 +30,15 @@ pub struct Modal {
 impl Modal {
     fn title(&self) -> &str {
         match self.scope {
+            _ if !self.chain.is_empty() => "Random Chain",
             Scope::RandomProcessor => "Random on Each Slice",
             _ => &self.processor.title,
         }
     }
     fn work(&self, editor: &Editor, locked: &Locked) -> Work {
+        if !self.chain.is_empty() {
+            return Work::Steps(self.chain.clone());
+        }
         let step = Step {
             id: self.processor.id.clone(),
             params: self.params.clone(),
@@ -54,6 +60,9 @@ impl Modal {
         })
     }
 }
+fn new_step(locked: &Locked) -> Step {
+    Step::random(seed(), locked)
+}
 impl Databend {
     pub(super) fn open_effect(&mut self, id: &str) {
         let Some(p) = catalog::all().iter().find(|p| p.id == id) else {
@@ -73,6 +82,7 @@ impl Databend {
             params: p.defaults(),
             processor: p.clone(),
             scope: Scope::Region,
+            chain: vec![],
             seed,
             preview_due: Instant::now(),
             dry: false,
@@ -85,6 +95,50 @@ impl Databend {
         self.open_effect(id.as_deref().unwrap_or("bitcrush"));
         if let Some(modal) = &mut self.modal {
             modal.scope = Scope::RandomProcessor;
+        }
+    }
+    /// The dialog for several random processors in a row on the selection.
+    pub(super) fn open_chain(&mut self) {
+        if self.editor.track.state.audio.is_empty() {
+            self.status("Load a file first");
+            return;
+        }
+        self.stop();
+        self.open_effect("bitcrush");
+        let length = self.settings.chain.0.clamp(1, 8);
+        if let Some(modal) = &mut self.modal {
+            modal.chain = (0..length)
+                .map(|_| new_step(&self.settings.locked))
+                .collect();
+        }
+    }
+    fn chain_rows(&mut self, ui: &mut egui::Ui, modal: &mut Modal) {
+        let mut length = modal.chain.len();
+        ui.horizontal(|ui| {
+            ui.label("Steps");
+            ui.add(egui::DragValue::new(&mut length).range(1..=8).speed(0.05));
+        });
+        modal.chain.truncate(length);
+        while modal.chain.len() < length {
+            modal.chain.push(new_step(&self.settings.locked));
+        }
+        self.change_settings(|s| s.chain.0 = length);
+        ui.add_space(6.0);
+        for (i, step) in modal.chain.iter_mut().enumerate() {
+            let (name, settings) = step.describe();
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{}  {name}", i + 1)).color(TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button(ui, "Reroll").clicked() {
+                        *step = new_step(&self.settings.locked);
+                    }
+                });
+            });
+            ui.add(
+                egui::Label::new(RichText::new(&settings).monospace().size(10.5).color(MUTED))
+                    .wrap(),
+            );
+            ui.add_space(6.0);
         }
     }
     fn scope_row(&self, ui: &mut egui::Ui, modal: &mut Modal) {
@@ -143,6 +197,8 @@ impl Databend {
         let mut commit = false;
         let mut switch = false;
         let busy = self.busy();
+        // The buttons stay in view in a small window.
+        let room = (ctx.screen_rect().height() - 400.0).max(120.0);
         egui::Window::new("Effect")
             .id(egui::Id::new("processor-modal"))
             .order(egui::Order::Foreground)
@@ -156,13 +212,21 @@ impl Databend {
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(10.0);
-                self.scope_row(ui, &mut modal);
+                let chain = !modal.chain.is_empty();
+                if chain {
+                    egui::ScrollArea::vertical()
+                        .max_height(room)
+                        .min_scrolled_height(room)
+                        .show(ui, |ui| self.chain_rows(ui, &mut modal));
+                } else {
+                    self.scope_row(ui, &mut modal);
+                }
                 let id = modal.processor.id.clone();
                 let mut locked = self.settings.locked.get(&id).cloned().unwrap_or_default();
-                if modal.scope != Scope::RandomProcessor {
-                    // The buttons stay in view in a small window.
+                if !chain && modal.scope != Scope::RandomProcessor {
                     egui::ScrollArea::vertical()
-                        .max_height((ctx.screen_rect().height() - 400.0).max(120.0))
+                        .max_height(room)
+                        .min_scrolled_height(room)
                         .show(ui, |ui| {
                             controls::controls(
                                 ui,
@@ -197,6 +261,13 @@ impl Databend {
                 ui.separator();
                 ui.horizontal(|ui| {
                     match modal.scope {
+                        _ if chain => {
+                            if button(ui, "Reroll All").clicked() {
+                                for step in &mut modal.chain {
+                                    *step = new_step(&self.settings.locked);
+                                }
+                            }
+                        }
                         Scope::RandomSettings | Scope::RandomProcessor => {
                             if button(ui, "Reroll").clicked() {
                                 modal.seed = seed();
@@ -278,7 +349,7 @@ impl Databend {
     fn commit(&mut self, modal: Modal, ctx: &egui::Context) {
         self.stop();
         self.fx.open = false;
-        if modal.scope != Scope::RandomProcessor {
+        if modal.chain.is_empty() && modal.scope != Scope::RandomProcessor {
             self.change_settings(|s| s.used(&modal.processor.id));
         }
         let request = modal.effect.commit_request();

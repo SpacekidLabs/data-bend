@@ -184,3 +184,37 @@ fn slices_too_short_for_a_processor_stay_as_they_are() {
         assert!(!out.is_empty());
     }
 }
+#[test]
+fn a_chain_runs_its_steps_in_order_and_audition_is_what_commit_gives() {
+    let t = track();
+    for seed in 0..20 {
+        let steps: Vec<Step> = (0..4)
+            .map(|i| Step::random(seed * 100 + i, &Locked::new()))
+            .collect();
+        let mut s = session(&t, Each::Processor(1));
+        s.set_work(Work::Steps(steps.clone()), 3000..30000);
+        s.start();
+        let request = s.next_preview().unwrap();
+        let mut audio = t.state.audio.slice(3000..30000);
+        let mut error = None;
+        for step in &steps {
+            assert!(!step.describe().0.is_empty());
+            match step.render(&audio, 48000, true) {
+                Ok(next) => audio = next,
+                Err(e) => {
+                    error = Some(e);
+                    break;
+                }
+            }
+        }
+        match (s.finish(request.revision, request.render()), error) {
+            (Some(Ok(heard)), None) => {
+                assert_eq!(*heard.audio, audio);
+                assert_eq!(s.commit_request().render().unwrap(), heard);
+            }
+            (Some(Err(e)), Some(step)) => assert!(e.starts_with("Step ") && e.ends_with(&step)),
+            (Some(Err(_)), None) => assert!(audio.is_empty()),
+            other => panic!("{:?}", other.1),
+        }
+    }
+}

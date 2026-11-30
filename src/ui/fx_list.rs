@@ -61,6 +61,7 @@ impl Databend {
         let mut open = true;
         let mut chosen = None;
         let mut favourite = None;
+        let mut chain = false;
         // Before the text field gets them.
         let (mut row, mut column) = (self.fx.selected[0], self.fx.selected[1]);
         let mut moved = false;
@@ -115,10 +116,16 @@ impl Databend {
                         if button(ui, "Close").clicked() {
                             open = false;
                         }
+                        if button(ui, "Random Chain")
+                            .on_hover_text("Several random processors in a row (C)")
+                            .clicked()
+                        {
+                            chain = true;
+                        }
                         let search = ui.add(
                             egui::TextEdit::singleline(&mut self.fx.query)
                                 .hint_text(RichText::new("Type to find").color(MUTED))
-                                .desired_width(200.0),
+                                .desired_width(180.0),
                         );
                         if ctx.memory(|m| m.focused().is_none()) {
                             search.request_focus();
@@ -168,7 +175,9 @@ impl Databend {
         if self.fx.query != query_before {
             self.fx.selected = [0, 0];
         }
-        if let Some(id) = favourite {
+        if chain {
+            self.open_chain();
+        } else if let Some(id) = favourite {
             self.change_settings(|s| s.toggle_favourite(&id));
         } else if let Some(i) = chosen {
             self.open_effect(&self.processors[i].id.clone());
