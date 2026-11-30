@@ -18,6 +18,13 @@ impl Random {
     pub fn new(seed: u32) -> Self {
         Self(seed)
     }
+    /// For seeds that are close together, which `new` would start close together.
+    pub fn scattered(seed: u32) -> Self {
+        let mut x = seed;
+        x = (x ^ (x >> 16)).wrapping_mul(0x85eb_ca6b);
+        x = (x ^ (x >> 13)).wrapping_mul(0xc2b2_ae35);
+        Self(x ^ (x >> 16))
+    }
     pub fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
         self.0 as f64 / 4294967296.0
@@ -94,7 +101,7 @@ fn channel(
     if r.iter().any(|x| !x.is_finite()) {
         return Err("Audio contains non-finite samples".into());
     }
-    if let Some(def) = crate::catalog::processors().iter().find(|x| x.id == id) {
+    if let Some(def) = crate::catalog::all().iter().find(|x| x.id == id) {
         def.validate(p)?;
     }
     if r.is_empty() {

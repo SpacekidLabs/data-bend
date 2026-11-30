@@ -1,7 +1,6 @@
-use super::{AMBER, BORDER, Databend, MUTED, Modal, TEXT, button, seed, shade};
-use crate::{audition::EffectSession, catalog};
+use super::{AMBER, BORDER, Databend, MUTED, TEXT, button, shade};
+use crate::catalog;
 use eframe::egui::{self, Align2, Key, Modifiers, RichText, Stroke, Vec2};
-use std::time::Instant;
 
 const COLUMNS: usize = 4;
 
@@ -172,30 +171,10 @@ impl Databend {
         if let Some(id) = favourite {
             self.change_settings(|s| s.toggle_favourite(&id));
         } else if let Some(i) = chosen {
-            self.open_effect(i);
+            self.open_effect(&self.processors[i].id.clone());
         } else if !open {
             self.fx.open = false;
         }
-    }
-    fn open_effect(&mut self, index: usize) {
-        let p = self.processors[index].clone();
-        let range = self.editor.track.range();
-        self.modal = Some(Modal {
-            effect: EffectSession::new(
-                p.id.clone(),
-                p.defaults(),
-                self.editor.track.state.audio.clone(),
-                range.clone(),
-                self.editor.sample_rate(),
-                seed(),
-                !self.editor.unlinked,
-            ),
-            params: p.defaults(),
-            processor: p,
-            range,
-            preview_due: Instant::now(),
-            dry: false,
-        });
     }
 }
 /// The corner of a tile that makes it a favourite. True when clicked.

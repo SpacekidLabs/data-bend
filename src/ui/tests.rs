@@ -291,3 +291,26 @@ fn kit_settings_are_kept_between_launches() {
     assert_eq!(again.app.settings.kit.folder, Some(out));
     let _ = std::fs::remove_dir_all(dir);
 }
+#[test]
+fn every_slice_is_processed_from_the_toolbar() {
+    let mut a = App::with_sound("each");
+    let track = &mut a.app.editor.track;
+    track.set_grid(track.equal_parts(8));
+    track.slices = true;
+    track.select_slice(2);
+    let before = track.state.audio.clone();
+    a.frames(2);
+    a.key(Key::L);
+    assert!(a.app.editor.track.is_locked(2));
+    a.click("Each Slice");
+    assert!(a.find("8 slices, 1 locked").is_some());
+    a.click("Reroll");
+    a.click("Commit");
+    a.settle();
+    let state = &a.app.editor.track.state;
+    assert_ne!(state.audio, before);
+    assert_eq!(state.markers.len(), 9);
+    assert!(a.app.editor.track.is_locked(2));
+    a.key_with(Key::Z, Modifiers::COMMAND);
+    assert_eq!(a.app.editor.track.state.audio, before);
+}

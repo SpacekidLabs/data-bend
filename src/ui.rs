@@ -1,6 +1,6 @@
 use crate::{
     audio::Audio,
-    audition::EffectSession,
+    audition::{EffectSession, Rendered},
     catalog::{self, Processor},
     dsp,
     editor::Editor,
@@ -18,11 +18,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 mod controls;
+mod effect;
 mod fx_list;
 mod kit_dialog;
 mod slicing;
 #[cfg(test)]
 mod tests;
+use effect::Modal;
 const BG: Color32 = Color32::from_rgb(7, 7, 9);
 const SURFACE: Color32 = Color32::from_rgb(18, 18, 22);
 const BORDER: Color32 = Color32::from_rgb(36, 36, 44);
@@ -108,23 +110,19 @@ fn theme(ctx: &egui::Context) {
         .insert(egui::TextStyle::Monospace, FontId::monospace(11.0));
     ctx.set_style(style);
 }
-struct Modal {
-    processor: Processor,
-    params: Value,
-    effect: EffectSession,
-    range: std::ops::Range<usize>,
-    preview_due: Instant,
-    dry: bool,
-}
 enum Job {
     Audition {
         revision: u64,
-        result: Result<Arc<Sound>, String>,
+        result: Result<Rendered, String>,
     },
     Processed {
         audio: Sound,
         range: std::ops::Range<usize>,
         adjust: bool,
+    },
+    Sliced {
+        audio: Arc<Sound>,
+        markers: Vec<usize>,
     },
     Loaded {
         audio: Sound,
@@ -470,7 +468,7 @@ impl Databend {
         .commit_request();
         self.task("Processing...", ctx, move || {
             Ok(Job::Processed {
-                audio: (*request.render()?).clone(),
+                audio: request.render()?.audio.as_ref().clone(),
                 range,
                 adjust: false,
             })
@@ -567,7 +565,11 @@ impl Databend {
                         match result {
                             Some(Ok(audio)) => {
                                 if let (Some(a), Some(m)) = (&self.audio, &self.modal) {
-                                    a.audition(audio, m.effect.dry(), self.editor.sample_rate());
+                                    a.audition(
+                                        audio.audio,
+                                        m.effect.dry(),
+                                        self.editor.sample_rate(),
+                                    );
                                     a.set_dry(m.dry);
                                     self.preview = true;
                                     self.status("Auditioning effect");
@@ -589,6 +591,11 @@ impl Databend {
                         self.editor.track.splice(range, audio, adjust, fade);
                         self.dirty = true;
                         self.status("Processed");
+                    }
+                    Job::Sliced { audio, markers } => {
+                        self.editor.track.replace_slices(audio, &markers);
+                        self.dirty = true;
+                        self.status("Processed every slice");
                     }
                     Job::Loaded {
                         audio,
@@ -961,6 +968,7 @@ impl Databend {
                 (egui::Key::R, "reverse"),
                 (egui::Key::A, "dry"),
                 (egui::Key::M, "marker"),
+                (egui::Key::L, "lock"),
                 (egui::Key::F11, "fullscreen"),
             ] {
                 if i.consume_key(egui::Modifiers::NONE, key) {
@@ -1008,6 +1016,12 @@ impl Databend {
             Some("load") => self.open_file(ctx),
             Some("export") => self.export(ctx),
             Some("slices") => self.toggle_slices(ctx),
+            Some("lock") if self.editor.track.slices => {
+                if let Some(slice) = self.editor.track.selected_slice() {
+                    self.editor.track.toggle_lock(slice);
+                    self.dirty = true;
+                }
+            }
             Some("marker") if self.editor.track.slices => {
                 self.editor.track.add_marker(self.playhead);
                 self.dirty = true;
@@ -1043,170 +1057,6 @@ impl Databend {
             _ => {}
         }
     }
-    fn modal(&mut self, ctx: &egui::Context) {
-        let Some(mut modal) = self.modal.take() else {
-            return;
-        };
-        shade(ctx, "modalshade");
-        let mut close = false;
-        let mut commit = false;
-        let mut switch = false;
-        let busy = self.busy();
-        egui::Window::new(&modal.processor.title)
-            .id(egui::Id::new("processor-modal"))
-            .order(egui::Order::Foreground)
-            .title_bar(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .resizable(false)
-            .fixed_size(Vec2::new(420.0, 0.0))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(24))
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(&modal.processor.title)
-                        .size(18.0)
-                        .strong()
-                        .color(TEXT),
-                );
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(10.0);
-                let mut locked = self
-                    .settings
-                    .locked
-                    .get(&modal.processor.id)
-                    .cloned()
-                    .unwrap_or_default();
-                controls::controls(ui, &modal.processor, &mut modal.params, &mut locked);
-                self.change_settings(|s| {
-                    if locked.is_empty() {
-                        s.locked.remove(&modal.processor.id);
-                    } else {
-                        s.locked.insert(modal.processor.id.clone(), locked.clone());
-                    }
-                });
-                if self.editor.track.state.audio.is_stereo() {
-                    let mut linked = !self.editor.unlinked;
-                    let changed = ui
-                        .checkbox(&mut linked, "Link Channels")
-                        .on_hover_text("Same random seed and slice points left and right")
-                        .changed();
-                    if changed {
-                        self.editor.unlinked = !linked;
-                        self.dirty = true;
-                        if modal.effect.set_linked(linked) {
-                            modal.preview_due = Instant::now();
-                        }
-                    }
-                    ui.add_space(6.0);
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.scope(|ui| {
-                        controls::random(ui, &modal.processor, &mut modal.params, &locked, seed());
-                        if button(
-                            ui,
-                            if modal.effect.enabled() {
-                                "Stop Audition"
-                            } else {
-                                "Audition"
-                            },
-                        )
-                        .clicked()
-                        {
-                            if modal.effect.enabled() {
-                                modal.effect.stop();
-                                self.stop();
-                                self.status("Audition stopped");
-                            } else if self.audio.is_none() {
-                                self.status("No audio output device");
-                            } else {
-                                self.stop();
-                                modal.effect.start();
-                                modal.preview_due = Instant::now();
-                            }
-                        }
-                        if ui
-                            .selectable_label(
-                                modal.dry,
-                                if modal.dry { "Dry" } else { "Processed" },
-                            )
-                            .on_hover_text("Switch between dry and processed (A)")
-                            .clicked()
-                        {
-                            switch = true;
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if button(ui, "Cancel").clicked() {
-                        close = true;
-                    }
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if accent_button(ui, "Commit").clicked() {
-                            commit = true;
-                        }
-                    });
-                    if busy {
-                        ui.spinner();
-                    }
-                });
-            });
-        if modal.effect.set_params(modal.params.clone()) {
-            modal.preview_due = Instant::now() + Duration::from_millis(120);
-        }
-        if close {
-            self.modal = Some(modal);
-            self.cancel_modal();
-        } else if commit {
-            self.stop();
-            self.fx.open = false;
-            self.change_settings(|s| s.used(&modal.processor.id));
-            let request = modal.effect.commit_request();
-            let cached = modal.effect.cached();
-            let range = modal.range;
-            self.task("Processing...", ctx, move || {
-                let audio = match cached {
-                    Some(a) => a,
-                    None => request.render()?,
-                };
-                Ok(Job::Processed {
-                    audio: (*audio).clone(),
-                    range,
-                    adjust: false,
-                })
-            });
-        } else {
-            let request = if !busy && Instant::now() >= modal.preview_due {
-                modal.effect.next_preview()
-            } else {
-                None
-            };
-            if modal.effect.enabled() && Instant::now() < modal.preview_due {
-                ctx.request_repaint_after(
-                    modal.preview_due.saturating_duration_since(Instant::now()),
-                );
-            }
-            self.modal = Some(modal);
-            if switch {
-                self.switch_dry();
-            }
-            if let Some(request) = request {
-                self.task("Rendering audition...", ctx, move || {
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| request.render()))
-                            .unwrap_or_else(|_| {
-                                Err("Audition failed; original audio is unchanged".into())
-                            });
-                    Ok(Job::Audition {
-                        revision: request.revision,
-                        result,
-                    })
-                });
-            }
-        }
-    }
-
     fn browser(&mut self, ctx: &egui::Context) {
         if !self.browser {
             return;
@@ -1362,7 +1212,11 @@ impl Databend {
                     painter.text(
                         Pos2::new((a + b) / 2.0, rect.top() + 10.0),
                         Align2::CENTER_TOP,
-                        format!("{}", i + 1),
+                        if track.is_locked(i) {
+                            format!("{} LOCKED", i + 1)
+                        } else {
+                            format!("{}", i + 1)
+                        },
                         FontId::monospace(9.0),
                         AMBER.gamma_multiply(0.65),
                     );
@@ -1807,6 +1661,24 @@ impl Databend {
                                     self.start_drag(frame);
                                 }
                                 ui.separator();
+                                let locked = self.editor.track.is_locked(selected);
+                                if ui
+                                    .selectable_label(
+                                        locked,
+                                        if locked { "Locked" } else { "Lock" },
+                                    )
+                                    .on_hover_text("Each Slice leaves a locked slice alone (L)")
+                                    .clicked()
+                                {
+                                    self.editor.track.toggle_lock(selected);
+                                    self.dirty = true;
+                                }
+                                if button(ui, "Each Slice")
+                                    .on_hover_text("Process every slice by itself")
+                                    .clicked()
+                                {
+                                    self.open_each_slice();
+                                }
                                 if button(ui, "Split")
                                     .on_hover_text("Cut this slice in half")
                                     .clicked()
@@ -1915,7 +1787,7 @@ impl Databend {
         self.fx_list(ctx);
         self.slicing(ctx);
         self.kit_dialog(ctx);
-        self.modal(ctx);
+        self.effect_dialog(ctx);
         self.browser(ctx);
         if self.clear_confirm {
             shade(ctx, "confirmshade");

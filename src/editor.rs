@@ -18,6 +18,9 @@ pub struct Snapshot {
     /// Where a marker was taken away by hand. Detect puts none back there.
     #[serde(default)]
     pub removed: Vec<usize>,
+    /// Starts of the slices that Each Slice leaves alone.
+    #[serde(default)]
+    pub locked: Vec<usize>,
     pub fades: [usize; 2],
     pub name: String,
     pub sample_rate: u32,
@@ -48,6 +51,7 @@ impl Track {
             markers: vec![],
             placed: vec![],
             removed: vec![],
+            locked: vec![],
             fades: [0, 0],
             name: "Untitled".into(),
             sample_rate,
@@ -136,6 +140,7 @@ impl Track {
             markers: vec![],
             placed: vec![],
             removed: vec![],
+            locked: vec![],
             fades: [0, 0],
             name,
             sample_rate,
@@ -169,7 +174,12 @@ impl Track {
         );
         let delta = processed.len() as isize - range.len() as isize;
         let state = &mut self.state;
-        for list in [&mut state.markers, &mut state.placed, &mut state.removed] {
+        for list in [
+            &mut state.markers,
+            &mut state.placed,
+            &mut state.removed,
+            &mut state.locked,
+        ] {
             for marker in list.iter_mut() {
                 if *marker >= range.end {
                     *marker = (*marker as isize + delta).max(0) as usize;
@@ -202,25 +212,47 @@ impl Track {
         fade: usize,
     ) {
         let processed: Sound = processed.into();
-        let source = &self.state.audio;
-        let len = processed.len();
-        let n = fade.min(range.len() / 2).min(len / 2);
-        let weight = |i: usize| 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / n as f32).cos();
-        let mut channels = processed.channels().to_vec();
-        for (wet, dry) in channels.iter_mut().zip(source.channels()) {
-            for i in 0..n {
-                if range.start > 0 {
-                    let d = dry[range.start + i];
-                    wet[i] = d + (wet[i] - d) * weight(i);
-                }
-                if range.end < dry.len() {
-                    let d = dry[range.end - 1 - i];
-                    let w = &mut wet[len - 1 - i];
-                    *w = d + (*w - d) * weight(i);
-                }
-            }
+        let len = self.state.audio.len();
+        let source = self.state.audio.slice(range.clone());
+        let blended = processed.blend_edges(&source, fade, range.start > 0, range.end < len);
+        self.replace(range, blended, adjust_selection);
+    }
+    /// Takes over a sound whose slices were processed one by one, in one undo step.
+    /// `markers` says where each of the old markers is now.
+    pub fn replace_slices(&mut self, audio: Arc<Sound>, markers: &[usize]) {
+        let state = &mut self.state;
+        let moved = |list: &[usize]| -> Vec<usize> {
+            let old = state.markers.iter().zip(markers);
+            old.filter(|(m, _)| list.contains(m))
+                .map(|(_, n)| *n)
+                .collect()
+        };
+        let (placed, locked) = (moved(&state.placed), moved(&state.locked));
+        state.placed = placed;
+        state.locked = locked;
+        state.removed.clear();
+        state.selection = None;
+        state.fades = [0, 0];
+        state.audio = audio;
+        state.markers = markers.to_vec();
+        state.markers.dedup();
+        self.unfaded = None;
+        self.checkpoint();
+    }
+    pub fn is_locked(&self, slice: usize) -> bool {
+        let start = self.state.markers.get(slice);
+        start.is_some_and(|m| self.state.locked.contains(m))
+    }
+    pub fn toggle_lock(&mut self, slice: usize) {
+        let Some(&start) = self.state.markers.get(slice) else {
+            return;
+        };
+        if self.is_locked(slice) {
+            self.state.locked.retain(|m| *m != start);
+        } else {
+            self.state.locked.push(start);
         }
-        self.replace(range, Sound::new(channels), adjust_selection);
+        self.checkpoint();
     }
     pub fn duplicate(&mut self) {
         let range = self.range();
@@ -241,6 +273,7 @@ impl Track {
         self.state.markers.clear();
         self.state.placed.clear();
         self.state.removed.clear();
+        self.state.locked.clear();
         self.state.fades = [0, 0];
         self.unfaded = None;
         self.checkpoint();
@@ -257,6 +290,7 @@ impl Track {
     }
     /// Replaces all markers, hand edits included.
     pub fn set_grid(&mut self, markers: Vec<usize>) {
+        self.state.locked.clear();
         self.state.placed.clear();
         self.state.removed.clear();
         self.set_markers(markers);
@@ -322,6 +356,9 @@ impl Track {
         if to != from {
             self.forget(from);
             self.state.placed.push(to);
+            for m in self.state.locked.iter_mut().filter(|m| **m == from) {
+                *m = to;
+            }
             self.checkpoint();
         }
     }

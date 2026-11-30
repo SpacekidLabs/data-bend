@@ -1,7 +1,7 @@
 use crate::dsp::Random;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::OnceLock};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Processor {
@@ -11,8 +11,14 @@ pub struct Processor {
     pub title: String,
     pub controls: Map<String, Value>,
 }
+pub fn all() -> &'static [Processor] {
+    static ALL: OnceLock<Vec<Processor>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        serde_json::from_str(include_str!("../assets/processors.json")).expect("embedded catalog")
+    })
+}
 pub fn processors() -> Vec<Processor> {
-    serde_json::from_str(include_str!("../assets/processors.json")).expect("embedded catalog")
+    all().to_vec()
 }
 impl Processor {
     pub fn defaults(&self) -> Value {

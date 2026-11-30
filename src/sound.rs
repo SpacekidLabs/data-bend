@@ -43,6 +43,27 @@ impl Sound {
     pub fn slice(&self, range: Range<usize>) -> Self {
         self.map(|c| c[range.clone()].to_vec())
     }
+    /// Fades `fade` frames at the ends into the source it was made from, so it meets
+    /// what is around it without a jump.
+    pub fn blend_edges(&self, source: &Sound, fade: usize, start: bool, end: bool) -> Self {
+        let len = self.len();
+        let n = fade.min(source.len() / 2).min(len / 2);
+        let weight = |i: usize| 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / n as f32).cos();
+        let mut channels = self.0.clone();
+        for (wet, dry) in channels.iter_mut().zip(&source.0) {
+            for i in 0..n {
+                if start {
+                    wet[i] = dry[i] + (wet[i] - dry[i]) * weight(i);
+                }
+                if end {
+                    let d = dry[dry.len() - 1 - i];
+                    let w = &mut wet[len - 1 - i];
+                    *w = d + (*w - d) * weight(i);
+                }
+            }
+        }
+        Self::new(channels)
+    }
     pub fn iter(&self) -> impl Iterator<Item = &f32> {
         self.0.iter().flatten()
     }
