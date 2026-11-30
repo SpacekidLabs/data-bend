@@ -12,11 +12,11 @@ Needs a recent stable Rust (edition 2024).
 
 ```bash
 cargo run --release
-# In a window instead of full screen:
-cargo run --release -- --windowed
 # Open a file on launch:
-cargo run --release -- --windowed /path/to/audio.wav
+cargo run --release -- /path/to/audio.wav
 ```
+
+DATABEND opens in a window and comes back where you left it, at its last size and position or fullscreen (F11). `--windowed` ignores a remembered fullscreen.
 
 ## Build the macOS app
 

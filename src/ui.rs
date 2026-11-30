@@ -5,6 +5,7 @@ use crate::{
     dsp,
     editor::Editor,
     recovery, wav,
+    window_state::WindowState,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use serde_json::Value;
@@ -34,31 +35,6 @@ fn accent_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
             .fill(AMBER)
             .min_size(Vec2::new(0.0, 30.0)),
     )
-}
-fn recovery_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("DATABEND_DATA_DIR") {
-        return PathBuf::from(path);
-    }
-    let base = if cfg!(target_os = "macos") {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default()
-            .join("Library/Application Support")
-    } else if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_default()
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_default()
-                    .join(".local/share")
-            })
-    };
-    base.join("DATABEND")
 }
 fn theme(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -238,9 +214,17 @@ pub struct Databend {
     persist_error: mpsc::Receiver<String>,
     dirty: bool,
     last_save: Instant,
+    data_dir: PathBuf,
+    window: WindowState,
+    window_changed: Option<Instant>,
 }
 impl Databend {
-    pub fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        data_dir: PathBuf,
+        window: WindowState,
+        file: Option<PathBuf>,
+    ) -> Self {
         theme(&cc.egui_ctx);
         let (audio, error) = match Audio::new() {
             Ok(a) => (Some(a), None),
@@ -251,7 +235,7 @@ impl Databend {
             editor,
             mut store,
             note,
-        } = recovery::load(&recovery_path(), rate);
+        } = recovery::load(&data_dir, rate);
         let (tx, rx) = mpsc::channel::<Save>();
         let (errtx, persist_error) = mpsc::channel();
         let save_thread = std::thread::spawn(move || {
@@ -294,6 +278,9 @@ impl Databend {
             persist_error,
             dirty: false,
             last_save: Instant::now(),
+            data_dir,
+            window,
+            window_changed: None,
         };
         app.refresh_folder();
         if let Some(path) = file {
@@ -305,6 +292,31 @@ impl Databend {
         let mut editor = self.editor.clone();
         editor.track.history.clear();
         let _ = self.save_sender.send(Save { editor, last });
+    }
+    /// Keeps track of where the window is, and saves it once it has settled.
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        let before = self.window.clone();
+        ctx.input(|i| {
+            let v = i.viewport();
+            if let Some(r) = v.outer_rect {
+                self.window.observe(
+                    [r.left(), r.top(), r.width(), r.height()],
+                    v.maximized.unwrap_or(false),
+                    v.fullscreen.unwrap_or(false),
+                );
+            }
+        });
+        if self.window != before {
+            self.window_changed = Some(Instant::now());
+        }
+        if let Some(changed) = self.window_changed {
+            if changed.elapsed() > Duration::from_secs(1) {
+                self.window.save(&self.data_dir);
+                self.window_changed = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
     }
     fn status(&mut self, s: impl Into<String>) {
         self.status = s.into();
@@ -1927,6 +1939,7 @@ impl eframe::App for Databend {
                 self.load(path, false, ctx);
             }
         }
+        self.remember_window(ctx);
         crate::window_chrome::show(ctx, &self.editor.track.state.name);
         self.header(ctx, frame);
         self.minimap(ctx);
@@ -1996,6 +2009,7 @@ impl eframe::App for Databend {
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop();
+        self.window.save(&self.data_dir);
         self.save(true);
         if let Some(thread) = self.save_thread.take() {
             let _ = thread.join();

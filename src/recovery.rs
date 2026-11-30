@@ -10,6 +10,32 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// Where recovery data and settings are kept.
+pub fn data_dir() -> PathBuf {
+    if let Some(path) = std::env::var_os("DATABEND_DATA_DIR") {
+        return PathBuf::from(path);
+    }
+    let base = if cfg!(target_os = "macos") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("Library/Application Support")
+    } else if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default()
+                    .join(".local/share")
+            })
+    };
+    base.join("DATABEND")
+}
 pub struct Loaded {
     pub editor: Editor,
     pub store: Store,
