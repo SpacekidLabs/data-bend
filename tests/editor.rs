@@ -1,11 +1,11 @@
 use databend::{
     dsp,
     editor::{Editor, Track},
-    wav,
+    recovery, wav,
 };
 #[test]
 fn edits_preserve_unselected_audio_and_history() {
-    let mut t = Track::new(0);
+    let mut t = Track::new();
     t.load(vec![0., 0.1, 0.2, 0.3, 0.4, 0.5], "clip".into());
     t.state.selection = Some(2..4);
     t.replace(2..4, vec![-0.2, -0.3], false);
@@ -23,7 +23,7 @@ fn edits_preserve_unselected_audio_and_history() {
 }
 #[test]
 fn length_changes_keep_markers_in_bounds() {
-    let mut t = Track::new(0);
+    let mut t = Track::new();
     t.load(vec![0.2; 1000], "clip".into());
     t.state.selection = Some(200..500);
     t.state.markers = vec![0, 200, 350, 500, 800, 1000];
@@ -41,7 +41,7 @@ fn short_selections_are_used_as_they_are() {
     // One sample, 1 ms, 15 ms and exactly 20 ms at 48 kHz.
     for len in [1, 48, 720, 960] {
         let selected = 1000..1000 + len;
-        let mut t = Track::new(0);
+        let mut t = Track::new();
         t.load(audio.clone(), "clip".into());
         t.state.selection = Some(selected.clone());
         assert_eq!(t.range(), selected);
@@ -80,7 +80,7 @@ fn processed_regions_meet_their_neighbours_without_a_jump() {
         vec![0.0; region.len()],
         region.iter().map(|x| -x).collect(),
     ] {
-        let mut t = Track::new(0);
+        let mut t = Track::new();
         t.load(audio.clone(), "clip".into());
         t.splice(range.clone(), processed.clone(), false, 96);
         let seams = [range.start, range.start + processed.len()];
@@ -96,19 +96,19 @@ fn processed_regions_meet_their_neighbours_without_a_jump() {
         );
     }
     let reversed: Vec<f32> = region.iter().rev().copied().collect();
-    let mut hard = Track::new(0);
+    let mut hard = Track::new();
     hard.load(audio.clone(), "clip".into());
     hard.splice(range.clone(), reversed.clone(), false, 0);
     assert_eq!(hard.state.audio[range.clone()], reversed);
     // At the ends of the file there is nothing to blend into.
-    let mut whole = Track::new(0);
+    let mut whole = Track::new();
     whole.load(audio.clone(), "clip".into());
     whole.splice(0..48000, vec![0.5; 48000], false, 96);
     assert!(whole.state.audio.iter().all(|&x| x == 0.5));
 }
 #[test]
 fn empty_selections_never_delete_the_track() {
-    let mut t = Track::new(0);
+    let mut t = Track::new();
     t.load(vec![0.5; 1000], "clip".into());
     t.state.selection = Some(300..300);
     t.delete();
@@ -134,7 +134,7 @@ fn processors_handle_short_audible_selections() {
 }
 #[test]
 fn fades_are_reversible_and_do_not_accumulate() {
-    let mut t = Track::new(0);
+    let mut t = Track::new();
     t.load(vec![1.0; 100], "clip".into());
     t.state.selection = Some(10..90);
     t.state.fades = [20, 20];
@@ -151,14 +151,15 @@ fn fades_are_reversible_and_do_not_accumulate() {
 #[test]
 fn recovery_round_trip_keeps_float_samples() {
     let mut e = Editor::new(48000);
-    e.tracks[0].load(vec![0.12345678, -0.000003, 0.7], "source.wav".into());
-    e.tracks[0].state.selection = Some(1..3);
-    e.tracks[0].zoom = [0.1, 0.9];
+    e.track
+        .load(vec![0.12345678, -0.000003, 0.7], "source.wav".into());
+    e.track.state.selection = Some(1..3);
+    e.track.zoom = [0.1, 0.9];
     let json = serde_json::to_vec(&e).unwrap();
     let mut restored: Editor = serde_json::from_slice(&json).unwrap();
     restored.restore();
-    assert_eq!(e.track().state.audio, restored.track().state.audio);
-    assert_eq!(e.track().state.selection, restored.track().state.selection);
+    assert_eq!(e.track.state.audio, restored.track.state.audio);
+    assert_eq!(e.track.state.selection, restored.track.state.selection);
     assert_eq!(restored.sample_rate, 48000);
 }
 #[test]
@@ -173,24 +174,6 @@ fn pcm16_export_matches_dataview_truncation() {
         .map(|b| i16::from_le_bytes(b.try_into().unwrap()))
         .collect();
     assert_eq!(values, [-32768, -32768, -16384, 0, 16383, 32767, 32767]);
-}
-#[test]
-fn pan_solo_mute_and_mixdown() {
-    let mut e = Editor::new(44100);
-    e.tracks[0].load(vec![0.5; 10], "a".into());
-    e.tracks[1].load(vec![0.2; 10], "b".into());
-    e.tracks[0].pan = -1.0;
-    e.tracks[1].pan = 1.0;
-    let out = e.mixdown(true);
-    assert!((out[0] - 0.5).abs() < 1e-6);
-    assert!((out[1] - 0.2).abs() < 1e-6);
-    e.tracks[1].solo = true;
-    e.tracks[1].muted = true;
-    let out = e.mixdown(false);
-    assert_eq!(out[0], 0.2);
-    e.tracks[1].solo = false;
-    let out = e.mixdown(false);
-    assert_eq!(out[0], 0.5);
 }
 #[test]
 fn validation_rejects_bad_inputs() {
@@ -221,4 +204,54 @@ fn all_processors_handle_empty_and_tiny_buffers() {
             }
         }
     }
+}
+
+fn folder(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("databend-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+#[test]
+fn a_multitrack_session_from_2_0_opens_without_losing_audio() {
+    let dir = folder("multitrack");
+    let old = include_bytes!("recovery-2.0.0.json");
+    std::fs::write(dir.join("recovery.json"), old).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(old).unwrap();
+    let saved = |track: usize| -> Vec<f32> {
+        serde_json::from_value(json["tracks"][track]["state"]["audio"].clone()).unwrap()
+    };
+    // Opening it again before anything was saved must not make copies.
+    for _ in 0..2 {
+        let loaded = recovery::load(&dir, 44100);
+        let e = loaded.editor;
+        assert_eq!(e.sample_rate, 48000);
+        assert_eq!(e.threshold, 0.2);
+        assert_eq!(e.track.name, "Loop / 120.wav");
+        assert_eq!(*e.track.state.audio, saved(1));
+        assert_eq!(e.track.state.selection, Some(100..300));
+        assert_eq!(e.track.state.markers, [0, 100, 300, 500]);
+        assert!(e.track.slices);
+        assert!(loaded.note.unwrap().starts_with("2 other tracks saved"));
+        let others = dir.join("recovered-tracks");
+        assert_eq!(std::fs::read_dir(&others).unwrap().count(), 2);
+        for (name, samples) in [("kick.wav", saved(0)), ("kick 2.wav", saved(3))] {
+            let bytes = std::fs::read(others.join(name)).unwrap();
+            assert_eq!(bytes, wav::encode_float(&samples, 48000).unwrap(), "{name}");
+        }
+        assert_eq!(std::fs::read(dir.join("recovery-2.0.json")).unwrap(), old);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn an_unreadable_recovery_file_is_kept() {
+    let dir = folder("unreadable");
+    std::fs::write(dir.join("recovery.json"), b"{\"tracks\": [tru").unwrap();
+    let loaded = recovery::load(&dir, 44100);
+    assert!(loaded.note.unwrap().contains("recovery-unreadable.json"));
+    assert_eq!(
+        std::fs::read(dir.join("recovery-unreadable.json")).unwrap(),
+        b"{\"tracks\": [tru"
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }

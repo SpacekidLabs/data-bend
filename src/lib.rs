@@ -4,6 +4,7 @@ pub mod audition;
 pub mod catalog;
 pub mod dsp;
 pub mod editor;
+pub mod recovery;
 #[cfg(feature = "desktop")]
 pub mod ui;
 pub mod wav;

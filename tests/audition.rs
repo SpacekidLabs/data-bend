@@ -18,13 +18,13 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
         for p in &processors {
             let mut editor = Editor::new(sr);
             editor
-                .track_mut()
+                .track
                 .load((*source()).clone(), "original.wav".into());
-            editor.track_mut().state.selection = Some(211..14501);
+            editor.track.state.selection = Some(211..14501);
             let before = serde_json::to_vec(&editor).unwrap();
-            let history = editor.track().history_index;
-            let input = editor.track().state.audio.clone();
-            let range = editor.track().range();
+            let history = editor.track.history_index;
+            let input = editor.track.state.audio.clone();
+            let range = editor.track.range();
             assert_eq!(range, 211..14501);
             let params = p.defaults();
             let mut session = EffectSession::new(
@@ -59,7 +59,7 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
                 "{} changed the editor",
                 p.id
             );
-            assert_eq!(editor.track().history_index, history);
+            assert_eq!(editor.track.history_index, history);
             assert_eq!(
                 session.commit_request().render().unwrap(),
                 preview,
@@ -68,22 +68,22 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
             );
             assert_eq!(session.cached().unwrap(), preview);
             editor
-                .track_mut()
+                .track
                 .replace(range.clone(), (*preview).clone(), false);
             assert_eq!(
-                &editor.track().state.audio[..range.start],
+                &editor.track.state.audio[..range.start],
                 &input[..range.start]
             );
             assert_eq!(
-                &editor.track().state.audio[range.start..range.start + preview.len()],
+                &editor.track.state.audio[range.start..range.start + preview.len()],
                 preview.as_slice()
             );
             assert_eq!(
-                &editor.track().state.audio[range.start + preview.len()..],
+                &editor.track.state.audio[range.start + preview.len()..],
                 &input[range.end..]
             );
-            editor.track_mut().undo();
-            assert_eq!(editor.track().state.audio, input, "{} undo", p.id);
+            editor.track.undo();
+            assert_eq!(editor.track.state.audio, input, "{} undo", p.id);
         }
     }
 }

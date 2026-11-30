@@ -14,11 +14,6 @@ pub struct Track {
     pub name: String,
     pub state: Snapshot,
     pub zoom: [f64; 2],
-    pub volume: f32,
-    pub pan: f32,
-    pub offset: f64,
-    pub muted: bool,
-    pub solo: bool,
     pub slices: bool,
     #[serde(skip)]
     pub history: Vec<Snapshot>,
@@ -27,8 +22,13 @@ pub struct Track {
     #[serde(skip)]
     pub unfaded: Option<Arc<Vec<f32>>>,
 }
+impl Default for Track {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Track {
-    pub fn new(index: usize) -> Self {
+    pub fn new() -> Self {
         let state = Snapshot {
             audio: Arc::new(vec![]),
             selection: None,
@@ -36,14 +36,9 @@ impl Track {
             fades: [0, 0],
         };
         Self {
-            name: format!("Track {}", index + 1),
+            name: "Untitled".into(),
             state: state.clone(),
             zoom: [0.0, 1.0],
-            volume: 1.0,
-            pan: 0.0,
-            offset: 0.0,
-            muted: false,
-            solo: false,
             slices: false,
             history: vec![state],
             history_index: 0,
@@ -239,8 +234,7 @@ impl Track {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Editor {
-    pub tracks: Vec<Track>,
-    pub active: usize,
+    pub track: Track,
     pub sample_rate: u32,
     pub threshold: f64,
     pub sample_folder: Option<std::path::PathBuf>,
@@ -251,19 +245,12 @@ pub struct Editor {
 impl Editor {
     pub fn new(sr: u32) -> Self {
         Self {
-            tracks: (0..4).map(Track::new).collect(),
-            active: 0,
+            track: Track::new(),
             sample_rate: sr,
             threshold: 0.08,
             sample_folder: None,
             hard_cuts: false,
         }
-    }
-    pub fn track(&self) -> &Track {
-        &self.tracks[self.active]
-    }
-    pub fn track_mut(&mut self) -> &mut Track {
-        &mut self.tracks[self.active]
     }
     /// Length of the crossfade at the edges of a processed region: 2 ms.
     pub fn edge_fade(&self) -> usize {
@@ -273,71 +260,31 @@ impl Editor {
             self.sample_rate as usize / 500
         }
     }
-    pub fn mixdown(&self, stereo: bool) -> Vec<f32> {
-        let length = self
-            .tracks
-            .iter()
-            .map(|t| t.state.audio.len() + (t.offset * self.sample_rate as f64).floor() as usize)
-            .max()
-            .unwrap_or(0)
-            .max(self.sample_rate as usize * 10);
-        let channels = if stereo { 2 } else { 1 };
-        let mut out = vec![0.0f32; length * channels];
-        let solo = self
-            .tracks
-            .iter()
-            .any(|t| t.solo && !t.state.audio.is_empty());
-        for t in &self.tracks {
-            if !t.solo && (t.muted || solo) {
-                continue;
-            }
-            let offset = (t.offset * self.sample_rate as f64).floor() as usize;
-            let angle = (t.pan as f64 + 1.0) * std::f64::consts::PI / 4.0;
-            for (i, &x) in t.state.audio.iter().enumerate() {
-                if stereo {
-                    out[(offset + i) * 2] += (x as f64 * t.volume as f64 * angle.cos()) as f32;
-                    out[(offset + i) * 2 + 1] += (x as f64 * t.volume as f64 * angle.sin()) as f32;
-                } else {
-                    out[offset + i] = (out[offset + i] as f64 + x as f64 * t.volume as f64) as f32;
-                }
-            }
-        }
-        if !stereo {
-            let peak = out.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
-            if peak > 1.0 {
-                for x in &mut out {
-                    *x = (*x as f64 / peak as f64) as f32;
-                }
-            }
-        }
-        out
-    }
+    /// Makes a state read from disk safe to use, without giving up its audio.
     pub fn restore(&mut self) {
-        if self.tracks.len() != 4
-            || self.active >= 4
-            || !(8000..=384000).contains(&self.sample_rate)
-        {
-            *self = Self::new(44100);
-            return;
+        if !(8000..=384000).contains(&self.sample_rate) {
+            self.sample_rate = 44100;
         }
-        for t in &mut self.tracks {
-            let len = t.state.audio.len();
-            if t.state.audio.iter().any(|x| !x.is_finite()) {
-                t.clear();
-            }
-            t.state.markers.retain(|&x| x <= len);
-            t.state.markers.sort_unstable();
-            t.state.markers.dedup();
-            t.state.selection = t
-                .state
-                .selection
-                .take()
-                .filter(|r| r.start <= r.end && r.end <= len);
-            if !(t.zoom[0] >= 0.0 && t.zoom[1] <= 1.0 && t.zoom[0] < t.zoom[1]) {
-                t.zoom = [0.0, 1.0];
-            }
-            t.history = vec![t.state.clone()];
-            t.history_index = 0;
+        let t = &mut self.track;
+        if t.state.audio.iter().any(|x| !x.is_finite()) {
+            let finite = |x: &f32| if x.is_finite() { *x } else { 0.0 };
+            t.state.audio = Arc::new(t.state.audio.iter().map(finite).collect());
         }
+        let len = t.state.audio.len();
+        t.state.markers.retain(|&x| x <= len);
+        t.state.markers.sort_unstable();
+        t.state.markers.dedup();
+        t.state.selection = t
+            .state
+            .selection
+            .take()
+            .filter(|r| r.start <= r.end && r.end <= len);
+        let longest = t.range().len();
+        t.state.fades = t.state.fades.map(|f| f.min(longest));
+        if !(t.zoom[0] >= 0.0 && t.zoom[1] <= 1.0 && t.zoom[0] < t.zoom[1]) {
+            t.zoom = [0.0, 1.0];
+        }
+        t.history = vec![t.state.clone()];
+        t.history_index = 0;
     }
 }

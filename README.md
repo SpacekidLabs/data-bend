@@ -46,13 +46,13 @@ The tag has to match the `Cargo.toml` version. [spacekidlabs.com/download](https
 
 ## Using it
 
-The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the hidden multitrack, Destroy and slice-kit actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
+The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the Destroy, slice-kit and Hard Cuts actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
 
 Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
 A processed region is blended into its neighbours over 2 ms at each edge. Choose Hard Cuts in the logo's context menu to paste it as it is. Loops fade over the same time into what leads up to the loop start, during playback only.
 
-Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, track settings, selection and folder are.
+Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, selection, markers and folder are. A session from 2.0 with several tracks opens its active track; the others are written to `recovered-tracks/` as WAV, and the old file is kept as `recovery-2.0.json`.
 
 ## Tests
 
@@ -60,7 +60,7 @@ Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`
 cargo test --locked --no-default-features
 ```
 
-The tests check the Rust DSP against 304 outputs captured from the original JavaScript (`tests/reference.json.gz`, `tests/transients.json.gz`). That's 302 numerical comparisons with an absolute tolerance of 0.000002 per sample, plus two random-scramble cases checked by sample preservation. They cover all five clustering algorithms, three segmentation modes, alternate wavelet bases, select options and parameter extremes. Transient positions are compared exactly at 22.05, 44.1, 48 and 96 kHz, and an inverse-transform oracle checks spectral rotation. Other tests cover the editor (undo/redo, region replacement, fades, recovery, mixdown, PCM16) and Audition on all 44 effects.
+The tests check the Rust DSP against 304 outputs captured from the original JavaScript (`tests/reference.json.gz`, `tests/transients.json.gz`). That's 302 numerical comparisons with an absolute tolerance of 0.000002 per sample, plus two random-scramble cases checked by sample preservation. They cover all five clustering algorithms, three segmentation modes, alternate wavelet bases, select options and parameter extremes. Transient positions are compared exactly at 22.05, 44.1, 48 and 96 kHz, and an inverse-transform oracle checks spectral rotation. Other tests cover the editor (undo/redo, region replacement, fades, recovery, PCM16) and Audition on all 44 effects.
 
 To regenerate the fixtures from the JavaScript app (development only):
 

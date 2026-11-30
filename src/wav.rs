@@ -2,29 +2,41 @@ use std::{
     io::{self, Write},
     path::Path,
 };
-/// Matches DataView.setInt16: truncation toward zero and asymmetric full-scale.
-pub fn encode(samples: &[f32], sr: u32) -> Result<Vec<u8>, String> {
+fn header(format: u16, bits: u16, size: usize, sr: u32) -> Result<Vec<u8>, String> {
     if sr == 0 {
         return Err("Invalid sample rate".into());
     }
-    let size = samples
-        .len()
-        .checked_mul(2)
-        .filter(|&n| n <= u32::MAX as usize - 36)
+    let size = u32::try_from(size)
+        .ok()
+        .filter(|&n| n <= u32::MAX - 36)
         .ok_or("WAV exceeds RIFF size limit")?;
-    let mut out = Vec::with_capacity(size + 44);
+    let frame = bits / 8;
+    let mut out = Vec::with_capacity(size as usize + 44);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + size as u32).to_le_bytes());
+    out.extend_from_slice(&(36 + size).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&format.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&sr.to_le_bytes());
-    out.extend_from_slice(&(sr * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(&(sr * frame as u32).to_le_bytes());
+    out.extend_from_slice(&frame.to_le_bytes());
+    out.extend_from_slice(&bits.to_le_bytes());
     out.extend_from_slice(b"data");
-    out.extend_from_slice(&(size as u32).to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    Ok(out)
+}
+/// 32-bit float WAV, which keeps every sample exactly.
+pub fn encode_float(samples: &[f32], sr: u32) -> Result<Vec<u8>, String> {
+    let mut out = header(3, 32, samples.len() * 4, sr)?;
+    for x in samples {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+    Ok(out)
+}
+/// Matches DataView.setInt16: truncation toward zero and asymmetric full-scale.
+pub fn encode(samples: &[f32], sr: u32) -> Result<Vec<u8>, String> {
+    let mut out = header(1, 16, samples.len() * 2, sr)?;
     for &sample in samples {
         let x = if sample.is_finite() {
             sample.clamp(-1.0, 1.0) as f64

@@ -4,7 +4,7 @@ use crate::{
     catalog::{self, Processor},
     dsp,
     editor::Editor,
-    wav,
+    recovery, wav,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use serde_json::Value;
@@ -127,7 +127,6 @@ struct Modal {
     processor: Processor,
     params: Value,
     effect: EffectSession,
-    track: usize,
     range: std::ops::Range<usize>,
     preview_due: Instant,
 }
@@ -139,7 +138,6 @@ enum Job {
     Processed {
         audio: Vec<f32>,
         range: std::ops::Range<usize>,
-        track: usize,
         adjust: bool,
     },
     Loaded {
@@ -220,7 +218,6 @@ pub struct Databend {
     modal: Option<Modal>,
     browser: bool,
     files: Vec<PathBuf>,
-    tracks_mode: bool,
     clear_confirm: bool,
     pending: Option<mpsc::Receiver<JobResult>>,
     generation: u64,
@@ -230,7 +227,7 @@ pub struct Databend {
     gate_ratio: f64,
     playhead: usize,
     preview: bool,
-    caches: Vec<Cache>,
+    cache: Cache,
     persistence: PathBuf,
     save_sender: mpsc::Sender<Option<Editor>>,
     save_thread: Option<std::thread::JoinHandle<()>>,
@@ -247,11 +244,7 @@ impl Databend {
         };
         let rate = audio.as_ref().map_or(44100, |a| a.rate);
         let persistence = recovery_path();
-        let mut editor = std::fs::read(persistence.join("recovery.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Editor>(&bytes).ok())
-            .unwrap_or_else(|| Editor::new(rate));
-        editor.restore();
+        let recovery::Loaded { editor, note } = recovery::load(&persistence, rate);
         let (tx, rx) = mpsc::channel::<Option<Editor>>();
         let (errtx, persist_error) = mpsc::channel();
         let dir = persistence.clone();
@@ -276,16 +269,15 @@ impl Databend {
         let mut app = Self {
             editor,
             audio,
-            status: error
-                .map(|e| format!("Audio unavailable: {e}"))
+            status: note
+                .or(error.map(|e| format!("Audio unavailable: {e}")))
                 .unwrap_or("Ready".into()),
-            status_until: Instant::now() + Duration::from_secs(10),
+            status_until: Instant::now() + Duration::from_secs(20),
             processors: catalog::processors(),
             menu: false,
             modal: None,
             browser: false,
             files: vec![],
-            tracks_mode: false,
             clear_confirm: false,
             pending: None,
             generation: 0,
@@ -295,7 +287,7 @@ impl Databend {
             gate_ratio: 0.0,
             playhead: 0,
             preview: false,
-            caches: (0..4).map(|_| Cache::default()).collect(),
+            cache: Cache::default(),
             persistence,
             save_sender: tx,
             save_thread: Some(save_thread),
@@ -336,36 +328,30 @@ impl Databend {
             return;
         };
         let sr = self.editor.sample_rate;
-        if self.tracks_mode {
-            let mix = self.editor.mixdown(true);
-            let len = mix.len() / 2;
-            audio.play(Arc::new(mix), sr, 2, self.playhead, len, None);
-        } else {
-            let t = self.editor.track();
-            let r = t.range();
-            let has_loop = r.len() != t.state.audio.len() || t.selection().is_some();
-            let start = if has_loop {
-                if self.playhead >= r.start && self.playhead < r.end && !t.slices {
-                    self.playhead
-                } else {
-                    r.start
-                }
+        let t = &mut self.editor.track;
+        let r = t.range();
+        let has_loop = r.len() != t.state.audio.len() || t.selection().is_some();
+        let start = if has_loop {
+            if self.playhead >= r.start && self.playhead < r.end && !t.slices {
+                self.playhead
             } else {
-                self.playhead.min(t.state.audio.len().saturating_sub(1))
-            };
-            audio.play(
-                t.state.audio.clone(),
-                sr,
-                1,
-                start,
-                r.end,
-                if has_loop && !t.slices {
-                    Some(r.start)
-                } else {
-                    None
-                },
-            );
-        }
+                r.start
+            }
+        } else {
+            self.playhead.min(t.state.audio.len().saturating_sub(1))
+        };
+        audio.play(
+            t.state.audio.clone(),
+            sr,
+            1,
+            start,
+            r.end,
+            if has_loop && !t.slices {
+                Some(r.start)
+            } else {
+                None
+            },
+        );
         self.preview = false;
         self.status("Playing");
     }
@@ -396,12 +382,11 @@ impl Databend {
             return;
         }
         self.stop();
-        let track = self.editor.active;
-        let range = self.editor.track().range();
+        let range = self.editor.track.range();
         let request = EffectSession::new(
             id.into(),
             params,
-            self.editor.track().state.audio.clone(),
+            self.editor.track.state.audio.clone(),
             range.clone(),
             self.editor.sample_rate,
             seed(),
@@ -411,7 +396,6 @@ impl Databend {
             Ok(Job::Processed {
                 audio: (*request.render()?).clone(),
                 range,
-                track,
                 adjust: false,
             })
         });
@@ -420,19 +404,17 @@ impl Databend {
         if self.busy() {
             return;
         }
-        if self.editor.track().selection().is_none() {
+        if self.editor.track.selection().is_none() {
             self.status("Select a region to pitch/time shift");
             return;
         }
         self.stop();
-        let track = self.editor.active;
-        let range = self.editor.track().range();
-        let input = self.editor.track().state.audio.clone();
+        let range = self.editor.track.range();
+        let input = self.editor.track.state.audio.clone();
         self.task("Pitch Shifting...", ctx, move || {
             Ok(Job::Processed {
                 audio: dsp::resample(&input[range.clone()], rate),
                 range,
-                track,
                 adjust: true,
             })
         });
@@ -476,7 +458,7 @@ impl Databend {
         }
     }
     fn export(&mut self, ctx: &egui::Context) {
-        if self.editor.track().state.audio.is_empty() {
+        if self.editor.track.state.audio.is_empty() {
             self.status("Load a file first");
             return;
         }
@@ -486,7 +468,7 @@ impl Databend {
             .add_filter("WAV Audio", &["wav"])
             .save_file()
         {
-            let audio = self.editor.track().state.audio.clone();
+            let audio = self.editor.track.state.audio.clone();
             let sr = self.editor.sample_rate;
             self.task("Exporting...", ctx, move || {
                 wav::write(&path, &audio, sr)?;
@@ -499,7 +481,7 @@ impl Databend {
             .set_title("Select Kit Export Folder")
             .pick_folder()
         {
-            let t = self.editor.track().clone();
+            let t = self.editor.track.clone();
             let sr = self.editor.sample_rate;
             self.task("Exporting Kit...", ctx, move || {
                 let markers = if t.state.markers.len() > 1 {
@@ -561,11 +543,10 @@ impl Databend {
                     Job::Processed {
                         audio,
                         range,
-                        track,
                         adjust,
                     } => {
                         let fade = self.editor.edge_fade();
-                        self.editor.tracks[track].splice(range, audio, adjust, fade);
+                        self.editor.track.splice(range, audio, adjust, fade);
                         self.dirty = true;
                         self.status("Processed");
                     }
@@ -582,7 +563,7 @@ impl Databend {
                             }
                             self.status(format!("Auditioning {name}"));
                         } else {
-                            self.editor.track_mut().load(audio, name.clone());
+                            self.editor.track.load(audio, name.clone());
                             self.playhead = 0;
                             self.browser = false;
                             self.dirty = true;
@@ -591,8 +572,8 @@ impl Databend {
                     }
                     Job::Saved(message) => self.status(message),
                     Job::Markers(markers) => {
-                        self.editor.track_mut().state.markers = markers;
-                        self.editor.track_mut().slices = true;
+                        self.editor.track.state.markers = markers;
+                        self.editor.track.slices = true;
                         self.dirty = true;
                         self.status("Slices detected");
                     }
@@ -604,15 +585,15 @@ impl Databend {
         if self.busy() {
             return;
         }
-        if self.editor.track().slices {
-            self.editor.track_mut().slices = false;
-            self.editor.track_mut().state.selection = None;
+        if self.editor.track.slices {
+            self.editor.track.slices = false;
+            self.editor.track.state.selection = None;
             return;
         }
         self.detect(ctx);
     }
     fn detect(&mut self, ctx: &egui::Context) {
-        let audio = self.editor.track().state.audio.clone();
+        let audio = self.editor.track.state.audio.clone();
         if audio.is_empty() {
             self.status("Load a file first");
             return;
@@ -651,7 +632,7 @@ impl Databend {
         self.files.sort();
     }
     fn navigate_slice(&mut self, delta: isize) {
-        let t = self.editor.track_mut();
+        let t = &mut self.editor.track;
         let count = t.state.markers.len().saturating_sub(1);
         if count == 0 {
             return;
@@ -697,10 +678,6 @@ impl Databend {
                 );
                 let logo_response = ui.interact(logo, ui.id().with("logo"), Sense::click());
                 logo_response.context_menu(|ui| {
-                    if button(ui, "Multi-track view").clicked() {
-                        self.tracks_mode = !self.tracks_mode;
-                        ui.close_menu();
-                    }
                     if button(ui, "Export Slice Kit").clicked() {
                         self.export_kit(ctx);
                         ui.close_menu();
@@ -723,7 +700,7 @@ impl Databend {
                         ui.close_menu();
                     }
                 });
-                let center_width = if self.editor.track().slices {
+                let center_width = if self.editor.track.slices {
                     760.0
                 } else {
                     650.0
@@ -758,7 +735,7 @@ impl Databend {
                             self.stop();
                             self.playhead = self
                                 .editor
-                                .track()
+                                .track
                                 .state
                                 .selection
                                 .as_ref()
@@ -778,7 +755,7 @@ impl Databend {
                         {
                             self.toggle_slices(ctx);
                         }
-                        if self.editor.track().slices {
+                        if self.editor.track.slices {
                             ui.spacing_mut().slider_width = 75.0;
                             let r = ui.add(
                                 egui::Slider::new(&mut self.editor.threshold, 0.01..=0.5)
@@ -810,31 +787,31 @@ impl Databend {
                             self.open_file(ctx);
                         }
                         if icon_button(ui, "clear", "Clear Track", false).clicked()
-                            && !self.editor.track().state.audio.is_empty()
+                            && !self.editor.track.state.audio.is_empty()
                         {
                             self.clear_confirm = true;
                         }
                         if icon_button(ui, "copy", "Duplicate Selection (Cmd+D)", false).clicked() {
                             self.stop();
-                            self.editor.track_mut().duplicate();
+                            self.editor.track.duplicate();
                             self.dirty = true;
                         }
                         if icon_button(ui, "delete", "Delete Selection (Backspace)", false)
                             .clicked()
                         {
                             self.stop();
-                            self.editor.track_mut().delete();
+                            self.editor.track.delete();
                             self.dirty = true;
                         }
                         ui.add_space(12.0);
                         if icon_button(ui, "undo", "Undo (Cmd+Z)", false).clicked() {
                             self.stop();
-                            self.editor.track_mut().undo();
+                            self.editor.track.undo();
                             self.dirty = true;
                         }
                         if icon_button(ui, "redo", "Redo (Cmd+Y)", false).clicked() {
                             self.stop();
-                            self.editor.track_mut().redo();
+                            self.editor.track.redo();
                             self.dirty = true;
                         }
                     });
@@ -863,7 +840,7 @@ impl Databend {
             });
     }
     fn start_drag(&mut self, frame: &eframe::Frame) {
-        let t = self.editor.track();
+        let t = &mut self.editor.track;
         let range = t.range();
         if range.is_empty() {
             return;
@@ -959,22 +936,22 @@ impl Databend {
             Some("next") => self.navigate_slice(1),
             Some("undo") => {
                 self.stop();
-                self.editor.track_mut().undo();
+                self.editor.track.undo();
                 self.dirty = true;
             }
             Some("redo") => {
                 self.stop();
-                self.editor.track_mut().redo();
+                self.editor.track.redo();
                 self.dirty = true;
             }
             Some("duplicate") => {
                 self.stop();
-                self.editor.track_mut().duplicate();
+                self.editor.track.duplicate();
                 self.dirty = true;
             }
             Some("delete") => {
                 self.stop();
-                self.editor.track_mut().delete();
+                self.editor.track.delete();
                 self.dirty = true;
             }
             Some("fullscreen") => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
@@ -1067,19 +1044,18 @@ impl Databend {
         }
         if let Some(i) = selected {
             let p = self.processors[i].clone();
-            let range = self.editor.track().range();
+            let range = self.editor.track.range();
             self.modal = Some(Modal {
                 effect: EffectSession::new(
                     p.id.clone(),
                     p.defaults(),
-                    self.editor.track().state.audio.clone(),
+                    self.editor.track.state.audio.clone(),
                     range.clone(),
                     self.editor.sample_rate,
                     seed(),
                 ),
                 params: p.defaults(),
                 processor: p,
-                track: self.editor.active,
                 range,
                 preview_due: Instant::now(),
             });
@@ -1254,7 +1230,6 @@ impl Databend {
             let request = modal.effect.commit_request();
             let cached = modal.effect.cached();
             let range = modal.range;
-            let track = modal.track;
             self.task("Processing...", ctx, move || {
                 let audio = match cached {
                     Some(a) => a,
@@ -1263,7 +1238,6 @@ impl Databend {
                 Ok(Job::Processed {
                     audio: (*audio).clone(),
                     range,
-                    track,
                     adjust: false,
                 })
             });
@@ -1401,10 +1375,9 @@ impl Databend {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, BG);
         draw_grid(&painter, rect);
-        let active = self.editor.active;
-        let audio = self.editor.track().state.audio.clone();
-        self.caches[active].update(&audio);
-        let zoom = self.editor.track().zoom;
+        let audio = self.editor.track.state.audio.clone();
+        self.cache.update(&audio);
+        let zoom = self.editor.track.zoom;
         if audio.is_empty() {
             splash(&painter, rect);
             if response.double_clicked() {
@@ -1416,7 +1389,7 @@ impl Databend {
             let at = self.audio.as_ref().map_or(0, Audio::position);
             draw_spectrum(&painter, rect, &audio, at);
         }
-        draw_wave(&painter, rect, &audio, &self.caches[active], zoom, AMBER);
+        draw_wave(&painter, rect, &audio, &self.cache, zoom, AMBER);
         let len = audio.len() as f64;
         let to_x = |sample: usize| {
             rect.left()
@@ -1429,7 +1402,7 @@ impl Databend {
                 .floor()
                 .clamp(0.0, len) as usize
         };
-        let track = self.editor.track();
+        let track = &self.editor.track;
         let selection = track.state.selection.clone();
         let slices = track.slices;
         if slices {
@@ -1578,7 +1551,7 @@ impl Databend {
                 let old = zoom[1] - zoom[0];
                 let width = (old * if scroll.y > 0.0 { 0.85 } else { 1.15 }).clamp(0.0005, 1.0);
                 let start = (zoom[0] + frac * old - frac * width).clamp(0.0, 1.0 - width);
-                self.editor.track_mut().zoom = [start, start + width];
+                self.editor.track.zoom = [start, start + width];
             }
             if let Some(pos) = pointer {
                 if !response.dragged() && !self.playing() {
@@ -1591,7 +1564,7 @@ impl Databend {
             if let Some(pos) = pointer {
                 if slices {
                     let sample_rate = self.editor.sample_rate;
-                    let t = self.editor.track_mut();
+                    let t = &mut self.editor.track;
                     let hit = t
                         .state
                         .markers
@@ -1605,17 +1578,17 @@ impl Databend {
                         t.state.markers.remove(i);
                     } else {
                         let sample = t.snap(to_sample(pos.x), sample_rate);
-                        let t = self.editor.track_mut();
+                        let t = &mut self.editor.track;
                         t.state.markers.push(sample);
                         t.state.markers.sort_unstable();
                         t.state.markers.dedup();
                     }
-                    self.editor.track_mut().checkpoint();
+                    self.editor.track.checkpoint();
                     self.dirty = true;
                 } else {
-                    self.editor.track_mut().state.selection = None;
-                    self.editor.track_mut().state.fades = [0, 0];
-                    self.editor.track_mut().unfaded = None;
+                    self.editor.track.state.selection = None;
+                    self.editor.track.state.fades = [0, 0];
+                    self.editor.track.unfaded = None;
                 }
             }
         } else if response.clicked()
@@ -1625,13 +1598,13 @@ impl Databend {
             if slices
                 && let Some(index) = self
                     .editor
-                    .track()
+                    .track
                     .state
                     .markers
                     .windows(2)
                     .position(|w| self.playhead >= w[0] && self.playhead < w[1])
             {
-                self.editor.track_mut().select_slice(index);
+                self.editor.track.select_slice(index);
                 self.stop();
                 self.play();
             }
@@ -1641,7 +1614,7 @@ impl Databend {
         {
             self.drag_origin = pos;
             let sample = to_sample(pos.x);
-            let t = self.editor.track();
+            let t = &mut self.editor.track;
             self.drag = Some(
                 if modifiers.alt
                     || response.dragged_by(egui::PointerButton::Secondary)
@@ -1693,7 +1666,7 @@ impl Databend {
         {
             let sample = to_sample(pos.x);
             let sr = self.editor.sample_rate;
-            let t = self.editor.track_mut();
+            let t = &mut self.editor.track;
             match drag {
                 Drag::Selection(start) => {
                     t.state.selection = Some(start.min(sample)..start.max(sample));
@@ -1752,10 +1725,9 @@ impl Databend {
                     self.gate_ratio = 0.0;
                     if ratio > 0.01 {
                         self.stop();
-                        let range = self.editor.track().range();
-                        let input = self.editor.track().state.audio.clone();
+                        let range = self.editor.track.range();
+                        let input = self.editor.track.state.audio.clone();
                         let sr = self.editor.sample_rate;
-                        let track = self.editor.active;
                         self.task("Applying Transient Gate...", ctx, move || {
                             if dsp::detect_transients(&input[range.clone()], sr, 0.05).is_empty() {
                                 return Err("No transients detected in selection".into());
@@ -1763,19 +1735,18 @@ impl Databend {
                             Ok(Job::Processed {
                                 audio: dsp::transient_gate(&input[range.clone()], sr, ratio),
                                 range,
-                                track,
                                 adjust: false,
                             })
                         });
                     }
                 }
                 Drag::FadeIn | Drag::FadeOut | Drag::Marker(_) => {
-                    self.editor.track_mut().checkpoint();
+                    self.editor.track.checkpoint();
                     self.dirty = true;
                 }
                 _ => {
                     // A drag that covers no samples selects nothing.
-                    let t = self.editor.track_mut();
+                    let t = &mut self.editor.track;
                     t.state.selection = t.selection();
                     self.dirty = true;
                 }
@@ -1791,13 +1762,13 @@ impl Databend {
                 ui.close_menu();
             }
             if button(ui, "Reset Zoom").clicked() {
-                self.editor.track_mut().zoom = [0.0, 1.0];
+                self.editor.track.zoom = [0.0, 1.0];
                 ui.close_menu();
             }
         });
     }
     fn minimap(&mut self, ctx: &egui::Context) {
-        if self.editor.track().state.audio.is_empty() || self.tracks_mode {
+        if self.editor.track.state.audio.is_empty() {
             return;
         }
         egui::TopBottomPanel::bottom("minimap")
@@ -1806,15 +1777,15 @@ impl Databend {
             .show(ctx, |ui| {
                 let (rect, response) =
                     ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-                let t = self.editor.track();
+                let t = &mut self.editor.track;
                 let a = t.state.audio.clone();
                 let zoom = t.zoom;
-                self.caches[self.editor.active].update(&a);
+                self.cache.update(&a);
                 draw_wave(
                     ui.painter(),
                     rect,
                     &a,
-                    &self.caches[self.editor.active],
+                    &self.cache,
                     [0.0, 1.0],
                     AMBER.gamma_multiply(0.45),
                 );
@@ -1840,15 +1811,15 @@ impl Databend {
                     let width = zoom[1] - zoom[0];
                     let start = (((pos.x - rect.left()) / rect.width()) as f64 - width / 2.0)
                         .clamp(0.0, 1.0 - width);
-                    self.editor.track_mut().zoom = [start, start + width];
+                    self.editor.track.zoom = [start, start + width];
                 }
                 if response.double_clicked() {
-                    self.editor.track_mut().zoom = [0.0, 1.0];
+                    self.editor.track.zoom = [0.0, 1.0];
                 }
             });
     }
     fn slice_toolbar(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        let t = self.editor.track();
+        let t = &mut self.editor.track;
         if !t.slices
             || t.selected_slice().is_none()
             || self.menu
@@ -1930,138 +1901,6 @@ impl Databend {
                     });
             });
     }
-    fn track_lanes(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let busy = self.busy();
-        ui.horizontal(|ui| {
-            if button(ui, "Single Track").clicked() {
-                self.tracks_mode = false;
-            }
-            if ui
-                .add_enabled(!busy, egui::Button::new("Bounce Mixdown"))
-                .clicked()
-            {
-                self.stop();
-                let mix = self.editor.mixdown(false);
-                let len = self.editor.track().state.audio.len();
-                self.editor.track_mut().replace(0..len, mix, false);
-                self.editor.track_mut().name = "Bounced Mix".into();
-                self.editor.track_mut().state.selection = None;
-                self.tracks_mode = false;
-                self.dirty = true;
-            }
-        });
-        let duration = self
-            .editor
-            .tracks
-            .iter()
-            .map(|t| t.offset + t.state.audio.len() as f64 / self.editor.sample_rate as f64)
-            .fold(10.0, f64::max);
-        let h = (ui.available_height() / 4.0 - 8.0).max(100.0);
-        for index in 0..4 {
-            egui::Frame::new()
-                .fill(BG)
-                .stroke(Stroke::new(
-                    1.0,
-                    if index == self.editor.active {
-                        AMBER
-                    } else {
-                        BORDER
-                    },
-                ))
-                .inner_margin(8)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(190.0);
-                            if ui
-                                .selectable_label(
-                                    index == self.editor.active,
-                                    &self.editor.tracks[index].name,
-                                )
-                                .clicked()
-                            {
-                                self.stop();
-                                self.editor.active = index;
-                            }
-                            ui.horizontal(|ui| {
-                                let t = &mut self.editor.tracks[index];
-                                if ui.toggle_value(&mut t.muted, "M").changed() {
-                                    self.dirty = true;
-                                }
-                                if ui.toggle_value(&mut t.solo, "S").changed() {
-                                    self.dirty = true;
-                                }
-                                if ui.add_enabled(!busy, egui::Button::new("Load")).clicked() {
-                                    self.editor.active = index;
-                                    self.open_file(ctx);
-                                }
-                            });
-                            let t = &mut self.editor.tracks[index];
-                            ui.spacing_mut().slider_width = 110.0;
-                            ui.add(egui::Slider::new(&mut t.volume, 0.0..=2.0).text("Vol"));
-                            ui.add(egui::Slider::new(&mut t.pan, -1.0..=1.0).text("Pan"));
-                            ui.add(
-                                egui::DragValue::new(&mut t.offset)
-                                    .range(0.0..=3600.0)
-                                    .speed(0.01)
-                                    .suffix(" s"),
-                            );
-                        });
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), h),
-                            Sense::click_and_drag(),
-                        );
-                        let t = &self.editor.tracks[index];
-                        let audio = t.state.audio.clone();
-                        let offset = t.offset;
-                        let clip = Rect::from_min_max(
-                            Pos2::new(
-                                rect.left() + (offset / duration) as f32 * rect.width(),
-                                rect.top(),
-                            ),
-                            Pos2::new(
-                                rect.left()
-                                    + ((offset
-                                        + audio.len() as f64 / self.editor.sample_rate as f64)
-                                        / duration) as f32
-                                        * rect.width(),
-                                rect.bottom(),
-                            ),
-                        );
-                        self.caches[index].update(&audio);
-                        draw_grid(ui.painter(), rect);
-                        if !audio.is_empty() {
-                            draw_wave(
-                                ui.painter(),
-                                clip,
-                                &audio,
-                                &self.caches[index],
-                                [0.0, 1.0],
-                                [
-                                    AMBER,
-                                    Color32::from_rgb(16, 185, 129),
-                                    Color32::from_rgb(59, 130, 246),
-                                    Color32::from_rgb(168, 85, 247),
-                                ][index],
-                            );
-                        }
-                        if response.double_clicked() {
-                            self.editor.active = index;
-                            self.browser = true;
-                        }
-                        if response.dragged() && !busy {
-                            self.editor.tracks[index].offset = (offset
-                                + response.drag_delta().x as f64 / rect.width() as f64 * duration)
-                                .max(0.0);
-                            self.dirty = true;
-                        }
-                        if response.clicked() {
-                            self.editor.active = index;
-                        }
-                    });
-                });
-        }
-    }
 }
 impl eframe::App for Databend {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -2091,17 +1930,13 @@ impl eframe::App for Databend {
                 self.load(path, false, ctx);
             }
         }
-        crate::window_chrome::show(ctx, &self.editor.track().name);
+        crate::window_chrome::show(ctx, &self.editor.track.name);
         self.header(ctx, frame);
         self.minimap(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG))
             .show(ctx, |ui| {
-                if self.tracks_mode {
-                    self.track_lanes(ui, ctx);
-                } else {
-                    self.canvas(ui, ctx);
-                }
+                self.canvas(ui, ctx);
             });
         self.slice_toolbar(ctx, frame);
         self.processor_menu(ctx);
@@ -2115,17 +1950,14 @@ impl eframe::App for Databend {
                 .resizable(false)
                 .collapsible(false)
                 .show(ctx, |ui| {
-                    ui.label(format!(
-                        "Clear all audio from {}?",
-                        self.editor.track().name
-                    ));
+                    ui.label(format!("Clear all audio from {}?", self.editor.track.name));
                     ui.horizontal(|ui| {
                         if button(ui, "Cancel").clicked() {
                             self.clear_confirm = false;
                         }
                         if button(ui, "Clear").clicked() {
                             self.stop();
-                            self.editor.track_mut().clear();
+                            self.editor.track.clear();
                             self.playhead = 0;
                             self.clear_confirm = false;
                             self.dirty = true;
