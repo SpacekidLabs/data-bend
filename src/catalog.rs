@@ -97,3 +97,40 @@ fn random_value(c: &Value, rng: &mut Random) -> Value {
     let rounded = (stepped * 1e6).round() / 1e6;
     rounded.clamp(low.max(min), high.min(max)).into()
 }
+/// Processors matching every word typed, best first. Their name, the internal id and
+/// the category are searched.
+pub fn search(processors: &[Processor], query: &str) -> Vec<usize> {
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let mut found: Vec<(usize, usize)> = processors
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let names = format!("{} {} {}", p.label, p.title, p.id).to_lowercase();
+            let category = p.category.to_lowercase();
+            let mut rank = 0;
+            for word in &words {
+                rank += if names.starts_with(word.as_str()) {
+                    0
+                } else if names
+                    .split([' ', '-'])
+                    .any(|n| n.starts_with(word.as_str()))
+                {
+                    1
+                } else if names.contains(word.as_str()) {
+                    2
+                } else if category.contains(word.as_str()) {
+                    4
+                } else {
+                    return None;
+                };
+            }
+            Some((rank, i))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|f| f.1).collect()
+}

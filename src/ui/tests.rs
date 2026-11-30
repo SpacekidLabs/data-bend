@@ -105,6 +105,12 @@ impl App {
         self.frame(vec![event(false)]);
         self.frames(2);
     }
+    fn write(&mut self, text: &str) {
+        for c in text.chars() {
+            self.frame(vec![Event::Text(c.to_string())]);
+        }
+        self.frames(2);
+    }
     fn open_effect(&mut self, label: &str) {
         self.key(Key::P);
         self.click(label);
@@ -162,4 +168,65 @@ fn a_switches_between_dry_and_processed_in_the_dialog_only() {
     a.key(Key::Escape);
     a.settle();
     assert!(a.app.modal.is_none());
+}
+#[test]
+fn a_processor_is_found_with_p_and_a_few_letters() {
+    let mut a = App::with_sound("search");
+    a.key(Key::P);
+    a.write("kar");
+    assert!(a.find("Found").is_some());
+    assert!(a.find("BitCrush").is_none());
+    a.key(Key::Enter);
+    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "karplus");
+    // Cancel goes back to the list, Escape closes it.
+    a.key(Key::Escape);
+    assert!(a.app.modal.is_none() && a.app.fx.open);
+    a.key(Key::Escape);
+    assert!(!a.app.fx.open);
+    // Letters that are shortcuts elsewhere are just typed, and the arrows choose.
+    a.key(Key::P);
+    a.write("granular t");
+    a.key(Key::Enter);
+    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "granStretch");
+    a.key(Key::Escape);
+    a.key(Key::Escape);
+    a.key(Key::P);
+    a.key(Key::ArrowDown);
+    a.key(Key::ArrowRight);
+    a.key(Key::Enter);
+    assert_eq!(
+        a.app.modal.as_ref().unwrap().processor.label,
+        "Bytebeat Shaper"
+    );
+}
+#[test]
+fn favourites_and_recents_come_first_and_are_remembered() {
+    let mut a = App::with_sound("favourites");
+    a.key(Key::P);
+    let tile = a.find("Ring Mod").unwrap();
+    // The star is at the right end of the tile.
+    a.click_at(Pos2::new(tile.center().x + 68.0, tile.center().y));
+    assert_eq!(a.app.settings.favourites, ["ring"]);
+    assert!(a.app.modal.is_none());
+    a.click("Fold");
+    a.click("Commit");
+    a.settle();
+    assert_eq!(a.app.settings.recent, ["fold"]);
+    let dir = a.app.data_dir.clone();
+    let mut again = App::open(dir.clone());
+    again.key(Key::P);
+    let y = |a: &App, text: &str| a.find(text).unwrap().top();
+    assert!(y(&again, "Favourites") < y(&again, "Recent"));
+    assert!(y(&again, "Recent") < y(&again, "Degradation & Distortion"));
+    again.key(Key::Enter);
+    assert_eq!(again.app.modal.as_ref().unwrap().processor.id, "ring");
+    let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn the_fonts_have_the_symbols_the_interface_uses() {
+    let a = App::new("glyphs");
+    let font = FontId::proportional(12.0);
+    for c in "★☆✂◀▶⟲½×⤴⤵↑↓↙→".chars() {
+        assert!(a.ctx.fonts(|f| f.has_glyph(&font, c)), "{c}");
+    }
 }

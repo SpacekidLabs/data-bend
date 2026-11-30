@@ -52,6 +52,8 @@ Stereo files stay stereo (a file with more channels gives its first two) and mon
 
 A file keeps its own sample rate (8 to 384 kHz) through editing and export; only playback converts to the output device's rate. Rates outside that range are converted to a multiple or fraction with a band-limited filter.
 
+P opens the FX list. Type a few letters and press Enter, or move with the arrow keys; the star on an entry makes it a favourite. Favourites and the last eight processors used are at the top.
+
 Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. A (or the Processed button) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
 Random picks new settings, menus included, from ranges that work for each processor; Lock next to a control keeps it as it is. Locks are remembered.

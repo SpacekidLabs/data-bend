@@ -11,8 +11,23 @@ use std::{
 pub struct Settings {
     /// Controls Random leaves alone, by processor.
     pub locked: BTreeMap<String, BTreeSet<String>>,
+    pub favourites: Vec<String>,
+    /// Processors by when they were last committed, the latest first.
+    pub recent: Vec<String>,
 }
 impl Settings {
+    pub fn toggle_favourite(&mut self, id: &str) {
+        if self.favourites.iter().any(|f| f == id) {
+            self.favourites.retain(|f| f != id);
+        } else {
+            self.favourites.push(id.into());
+        }
+    }
+    pub fn used(&mut self, id: &str) {
+        self.recent.retain(|r| r != id);
+        self.recent.insert(0, id.into());
+        self.recent.truncate(8);
+    }
     pub fn load(dir: &Path) -> Self {
         std::fs::read(dir.join("settings.json"))
             .ok()

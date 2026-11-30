@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 mod controls;
+mod fx_list;
 #[cfg(test)]
 mod tests;
 const BG: Color32 = Color32::from_rgb(7, 7, 9);
@@ -204,7 +205,7 @@ pub struct Databend {
     status: String,
     status_until: Instant,
     processors: Vec<Processor>,
-    menu: bool,
+    fx: fx_list::FxList,
     modal: Option<Modal>,
     browser: bool,
     files: Vec<PathBuf>,
@@ -281,7 +282,7 @@ impl Databend {
                 .unwrap_or("Ready".into()),
             status_until: Instant::now() + Duration::from_secs(20),
             processors: catalog::processors(),
-            menu: false,
+            fx: Default::default(),
             modal: None,
             browser: false,
             files: vec![],
@@ -777,7 +778,7 @@ impl Databend {
                     if self.busy()
                         || self.modal.is_some()
                         || self.browser
-                        || self.menu
+                        || self.fx.open
                         || self.clear_confirm
                     {
                         ui.disable();
@@ -810,7 +811,7 @@ impl Databend {
                             .on_hover_text("Toggle Processors (P)")
                             .clicked()
                         {
-                            self.menu = !self.menu;
+                            self.fx.toggle();
                         }
                         if button(ui, "✂ Slices")
                             .on_hover_text("Toggle Transient Slices (T)")
@@ -967,7 +968,7 @@ impl Databend {
             if self.modal.is_some() {
                 self.cancel_modal();
             } else {
-                self.menu = false;
+                self.fx.open = false;
                 self.browser = false;
                 self.stop();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -997,7 +998,7 @@ impl Databend {
         }
         match action {
             Some("play") => self.play(),
-            Some("fx") => self.menu = !self.menu,
+            Some("fx") => self.fx.toggle(),
             Some("load") => self.open_file(ctx),
             Some("export") => self.export(ctx),
             Some("slices") => self.toggle_slices(ctx),
@@ -1030,109 +1031,6 @@ impl Databend {
                 !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)),
             )),
             _ => {}
-        }
-    }
-    fn processor_menu(&mut self, ctx: &egui::Context) {
-        if !self.menu || self.modal.is_some() {
-            return;
-        }
-        shade(ctx, "fxshade");
-        let mut open = true;
-        let mut selected = None;
-        egui::Window::new("Effects Processors")
-            .id(egui::Id::new("effects"))
-            .order(egui::Order::Foreground)
-            .title_bar(false)
-            .resizable(false)
-            .collapsible(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(
-                672.0,
-                600.0f32.min(ctx.screen_rect().height() - 120.0),
-            ))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(24))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("EFFECTS PROCESSORS")
-                            .size(16.0)
-                            .strong()
-                            .color(TEXT),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if button(ui, "Close").clicked() {
-                            open = false;
-                        }
-                    });
-                });
-                ui.separator();
-                ui.add_space(10.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let mut category = "";
-                    for (i, p) in self.processors.iter().enumerate() {
-                        if p.category != category {
-                            if !category.is_empty() {
-                                ui.end_row();
-                            }
-                            category = &p.category;
-                            ui.add_space(12.0);
-                            ui.label(RichText::new(&p.category).size(12.0).color(MUTED).strong());
-                            ui.add_space(2.0);
-                        }
-                        // Four equal-width columns preserve the original rack order.
-                        let first = self
-                            .processors
-                            .iter()
-                            .position(|x| x.category == p.category)
-                            .unwrap();
-                        let column = (i - first) % 4;
-                        if column == 0 {
-                            let end = (i + 4).min(self.processors.len());
-                            ui.horizontal(|ui| {
-                                for j in i..end {
-                                    let proc = &self.processors[j];
-                                    if proc.category != p.category {
-                                        break;
-                                    }
-                                    if ui
-                                        .add_sized(
-                                            [156.0, 34.0],
-                                            egui::Button::new(
-                                                RichText::new(&proc.label).size(12.0),
-                                            ),
-                                        )
-                                        .clicked()
-                                    {
-                                        selected = Some(j);
-                                    }
-                                }
-                            });
-                        }
-                    }
-                });
-            });
-        if !open {
-            self.menu = false;
-        }
-        if let Some(i) = selected {
-            let p = self.processors[i].clone();
-            let range = self.editor.track.range();
-            self.modal = Some(Modal {
-                effect: EffectSession::new(
-                    p.id.clone(),
-                    p.defaults(),
-                    self.editor.track.state.audio.clone(),
-                    range.clone(),
-                    self.editor.sample_rate(),
-                    seed(),
-                    !self.editor.unlinked,
-                ),
-                params: p.defaults(),
-                processor: p,
-                range,
-                preview_due: Instant::now(),
-                dry: false,
-            });
         }
     }
     fn modal(&mut self, ctx: &egui::Context) {
@@ -1252,7 +1150,8 @@ impl Databend {
             self.cancel_modal();
         } else if commit {
             self.stop();
-            self.menu = false;
+            self.fx.open = false;
+            self.change_settings(|s| s.used(&modal.processor.id));
             let request = modal.effect.commit_request();
             let cached = modal.effect.cached();
             let range = modal.range;
@@ -1564,7 +1463,8 @@ impl Databend {
                 AMBER,
             );
         }
-        if self.busy() || self.modal.is_some() || self.menu || self.browser || self.clear_confirm {
+        if self.busy() || self.modal.is_some() || self.fx.open || self.browser || self.clear_confirm
+        {
             return;
         }
         let pointer = response
@@ -1852,7 +1752,7 @@ impl Databend {
         let t = &mut self.editor.track;
         if !t.slices
             || t.selected_slice().is_none()
-            || self.menu
+            || self.fx.open
             || self.browser
             || self.modal.is_some()
         {
@@ -1890,9 +1790,8 @@ impl Databend {
                                 if button(ui, "▶ Play").clicked() {
                                     self.play();
                                 }
-                                let response = ui.add(
-                                    egui::Button::new("⇱ Drag").sense(Sense::click_and_drag()),
-                                );
+                                let response = ui
+                                    .add(egui::Button::new("Drag").sense(Sense::click_and_drag()));
                                 if response.drag_started() {
                                     self.start_drag(frame);
                                 }
@@ -1984,7 +1883,7 @@ impl Databend {
                 self.canvas(ui, ctx);
             });
         self.slice_toolbar(ctx, frame);
-        self.processor_menu(ctx);
+        self.fx_list(ctx);
         self.modal(ctx);
         self.browser(ctx);
         if self.clear_confirm {
