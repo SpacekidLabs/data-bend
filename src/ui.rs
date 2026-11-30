@@ -1764,7 +1764,7 @@ impl Databend {
             });
     }
     fn slice_toolbar(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
-        let t = &mut self.editor.track;
+        let t = &self.editor.track;
         if !t.slices || t.selected_slice().is_none() || self.dialog() {
             return;
         }
