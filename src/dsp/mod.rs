@@ -502,17 +502,10 @@ fn granular(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Vec<f3
 }
 fn spectral(r: &[f32]) -> Vec<f32> {
     use rustfft::{FftPlanner, num_complex::Complex};
-    // The original first writes PCM16, then SciPy complex64 IFFT of an odd mirror.
-    let pcm: Vec<f32> = r
+    // An inverse FFT of the odd mirror of the region.
+    let mut data: Vec<_> = r
         .iter()
-        .map(|&x| {
-            let x = x.clamp(-1.0, 1.0) as f64;
-            ((x * if x < 0.0 { 32768.0 } else { 32767.0 }) as i16) as f32 / 32768.0
-        })
-        .collect();
-    let mut data: Vec<_> = pcm
-        .iter()
-        .chain(pcm[1..].iter().rev())
+        .chain(r[1..].iter().rev())
         .map(|&x| Complex::new(x, 0.0))
         .collect();
     let len = data.len() as f32;
@@ -523,7 +516,7 @@ fn spectral(r: &[f32]) -> Vec<f32> {
     for x in &mut data {
         *x /= len;
     }
-    let input_energy: f32 = pcm.iter().map(|x| x * x).sum();
+    let input_energy: f32 = r.iter().map(|x| x * x).sum();
     let output_energy: f32 = data.iter().map(|x| x.norm_sqr()).sum();
     let scale = if output_energy > 0.0 {
         (input_energy / output_energy).sqrt()

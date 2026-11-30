@@ -260,11 +260,12 @@ fn scramble_preserves_samples() {
 fn spectral_rotation_matches_direct_transform() {
     use std::f64::consts::PI;
     let input: Vec<_> = (0..129).map(|i| (i as f32 * 0.15).sin() * 0.3).collect();
-    let pcm: Vec<_> = input
+    let source: Vec<_> = input.iter().map(|&x| x as f64).collect();
+    let mirrored: Vec<_> = source
         .iter()
-        .map(|&x| ((x as f64 * if x < 0.0 { 32768.0 } else { 32767.0 }) as i16) as f64 / 32768.0)
+        .chain(source[1..].iter().rev())
+        .copied()
         .collect();
-    let mirrored: Vec<_> = pcm.iter().chain(pcm[1..].iter().rev()).copied().collect();
     let len = mirrored.len() as f64;
     let expected: Vec<_> = (0..input.len())
         .map(|k| {
@@ -276,7 +277,7 @@ fn spectral_rotation_matches_direct_transform() {
                 / len
         })
         .collect();
-    let scale = (pcm.iter().map(|x| x * x).sum::<f64>()
+    let scale = (source.iter().map(|x| x * x).sum::<f64>()
         / expected.iter().map(|x| x * x).sum::<f64>())
     .sqrt();
     let out = databend::dsp::process("spectralRotator", &input, 44100, &serde_json::json!({}), 0)

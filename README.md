@@ -74,7 +74,7 @@ Only the named fixtures are rewritten, one file per processor. A new processor n
 
 ### Notes
 
-- DSP uses f64 arithmetic and f32 storage. Wavelet coefficients, the PCM16 step in Spectral Rotator and PCM16 truncation on export are still the original's.
+- DSP uses f64 arithmetic and f32 storage. Wavelet coefficients and PCM16 truncation on export are still the original's.
 - Randomized effects stay random; a seeded generator makes tests reproducible. Waveset Scramble uses a native shuffle instead of V8's implementation-dependent random sort.
 - The original automation selectors were never connected to the processor options, so they stay inactive here. Melter's feedback control is also inactive, as in the original.
 
