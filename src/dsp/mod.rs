@@ -2,6 +2,7 @@
 mod clustering;
 mod destroy;
 pub mod level;
+pub mod rate;
 mod transients;
 mod wavelet;
 mod waves;
@@ -55,7 +56,7 @@ pub fn resample(r: &[f32], rate: f64) -> Vec<f32> {
         .collect()
 }
 pub fn process(id: &str, r: &[f32], sr: u32, p: &Value, seed: u32) -> Result<Vec<f32>, String> {
-    if !(8000..=384000).contains(&sr) {
+    if !rate::RATES.contains(&sr) {
         return Err("Unsupported sample rate".into());
     }
     if r.iter().any(|x| !x.is_finite()) {

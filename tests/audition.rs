@@ -19,7 +19,7 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
             let mut editor = Editor::new(sr);
             editor
                 .track
-                .load((*source()).clone(), "original.wav".into());
+                .load((*source()).clone(), sr, "original.wav".into());
             editor.track.state.selection = Some(211..14501);
             let before = serde_json::to_vec(&editor).unwrap();
             let history = editor.track.history_index;

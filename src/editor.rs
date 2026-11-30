@@ -11,6 +11,7 @@ pub struct Snapshot {
     pub markers: Vec<usize>,
     pub fades: [usize; 2],
     pub name: String,
+    pub sample_rate: u32,
     /// The slice view as it was, brought back when undo or redo crosses a load.
     #[serde(default)]
     pub slices: bool,
@@ -30,19 +31,15 @@ pub struct Track {
     #[serde(skip)]
     pub unfaded: Option<Arc<Vec<f32>>>,
 }
-impl Default for Track {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 impl Track {
-    pub fn new() -> Self {
+    pub fn new(sample_rate: u32) -> Self {
         let state = Snapshot {
             audio: Arc::new(vec![]),
             selection: None,
             markers: vec![],
             fades: [0, 0],
             name: "Untitled".into(),
+            sample_rate,
             slices: false,
             loaded: 0,
         };
@@ -112,7 +109,7 @@ impl Track {
         step.slices = self.slices;
     }
     /// Replaces the sound. Undo brings back the previous one.
-    pub fn load(&mut self, audio: Vec<f32>, name: String) {
+    pub fn load(&mut self, audio: Vec<f32>, sample_rate: u32, name: String) {
         self.keep_view();
         let loaded = self.history.iter().map(|s| s.loaded).max().unwrap_or(0) + 1;
         self.state = Snapshot {
@@ -121,6 +118,7 @@ impl Track {
             markers: vec![],
             fades: [0, 0],
             name,
+            sample_rate,
             slices: false,
             loaded,
         };
@@ -266,7 +264,6 @@ impl Track {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Editor {
     pub track: Track,
-    pub sample_rate: u32,
     pub threshold: f64,
     pub sample_folder: Option<std::path::PathBuf>,
     /// Paste processed regions as they are, with no crossfade at their edges.
@@ -276,27 +273,30 @@ pub struct Editor {
 impl Editor {
     pub fn new(sr: u32) -> Self {
         Self {
-            track: Track::new(),
-            sample_rate: sr,
+            track: Track::new(sr),
             threshold: 0.08,
             sample_folder: None,
             hard_cuts: false,
         }
+    }
+    /// The track's rate is that of the file in it.
+    pub fn sample_rate(&self) -> u32 {
+        self.track.state.sample_rate
     }
     /// Length of the crossfade at the edges of a processed region: 2 ms.
     pub fn edge_fade(&self) -> usize {
         if self.hard_cuts {
             0
         } else {
-            self.sample_rate as usize / 500
+            self.sample_rate() as usize / 500
         }
     }
     /// Makes a state read from disk safe to use, without giving up its audio.
     pub fn restore(&mut self) {
-        if !(8000..=384000).contains(&self.sample_rate) {
-            self.sample_rate = 44100;
-        }
         let t = &mut self.track;
+        if !dsp::rate::RATES.contains(&t.state.sample_rate) {
+            t.state.sample_rate = 44100;
+        }
         if t.state.audio.iter().any(|x| !x.is_finite()) {
             let finite = |x: &f32| if x.is_finite() { *x } else { 0.0 };
             t.state.audio = Arc::new(t.state.audio.iter().map(finite).collect());

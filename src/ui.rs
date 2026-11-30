@@ -142,6 +142,7 @@ enum Job {
     },
     Loaded {
         audio: Vec<f32>,
+        rate: u32,
         name: String,
         preview: bool,
     },
@@ -331,7 +332,7 @@ impl Databend {
             self.status("No audio output device");
             return;
         };
-        let sr = self.editor.sample_rate;
+        let sr = self.editor.sample_rate();
         let t = &mut self.editor.track;
         let r = t.range();
         let has_loop = r.len() != t.state.audio.len() || t.selection().is_some();
@@ -392,7 +393,7 @@ impl Databend {
             params,
             self.editor.track.state.audio.clone(),
             range.clone(),
-            self.editor.sample_rate,
+            self.editor.sample_rate(),
             seed(),
         )
         .commit_request();
@@ -428,7 +429,6 @@ impl Databend {
             return;
         }
         self.stop();
-        let sr = self.editor.sample_rate;
         self.task(
             if preview {
                 "Loading sample preview..."
@@ -437,9 +437,10 @@ impl Databend {
             },
             ctx,
             move || {
-                let audio = crate::audio::decode(&path, sr)?;
+                let (audio, rate) = crate::audio::decode(&path)?;
                 Ok(Job::Loaded {
                     audio,
+                    rate,
                     name: path
                         .file_name()
                         .unwrap_or_default()
@@ -470,7 +471,7 @@ impl Databend {
             .save_file()
         {
             let audio = self.editor.track.state.audio.clone();
-            let sr = self.editor.sample_rate;
+            let sr = self.editor.sample_rate();
             self.task("Exporting...", ctx, move || {
                 wav::write(&path, &audio, sr)?;
                 Ok(Job::Saved(format!("Exported {}", path.display())))
@@ -483,7 +484,7 @@ impl Databend {
             .pick_folder()
         {
             let t = self.editor.track.clone();
-            let sr = self.editor.sample_rate;
+            let sr = self.editor.sample_rate();
             self.task("Exporting Kit...", ctx, move || {
                 let markers = if t.state.markers.len() > 1 {
                     t.state.markers
@@ -529,7 +530,7 @@ impl Databend {
                             Some(Ok(audio)) => {
                                 if let Some(a) = &self.audio {
                                     let len = audio.len();
-                                    a.play(audio, self.editor.sample_rate, 1, 0, len, Some(0));
+                                    a.play(audio, self.editor.sample_rate(), 1, 0, len, Some(0));
                                     self.preview = true;
                                     self.status("Auditioning effect");
                                 }
@@ -553,18 +554,19 @@ impl Databend {
                     }
                     Job::Loaded {
                         audio,
+                        rate,
                         name,
                         preview,
                     } => {
                         if preview {
                             let len = audio.len();
                             if let Some(a) = &self.audio {
-                                a.play(Arc::new(audio), self.editor.sample_rate, 1, 0, len, None);
+                                a.play(Arc::new(audio), rate, 1, 0, len, None);
                                 self.preview = true;
                             }
                             self.status(format!("Auditioning {name}"));
                         } else {
-                            self.editor.track.load(audio, name.clone());
+                            self.editor.track.load(audio, rate, name.clone());
                             self.playhead = 0;
                             self.browser = false;
                             self.dirty = true;
@@ -599,7 +601,7 @@ impl Databend {
             self.status("Load a file first");
             return;
         }
-        let sr = self.editor.sample_rate;
+        let sr = self.editor.sample_rate();
         let threshold = self.editor.threshold;
         self.task("Detecting transients...", ctx, move || {
             let mut m = dsp::detect_transients(&audio, sr, threshold);
@@ -835,13 +837,13 @@ impl Databend {
             });
     }
     fn start_drag(&mut self, frame: &eframe::Frame) {
-        let t = &mut self.editor.track;
+        let t = &self.editor.track;
         let range = t.range();
         if range.is_empty() {
             return;
         }
         let path = std::env::temp_dir().join(format!("databend_loop_{}.wav", seed()));
-        match wav::write(&path, &t.state.audio[range], self.editor.sample_rate)
+        match wav::write(&path, &t.state.audio[range], self.editor.sample_rate())
             .and_then(|_| native_drag(frame, &path))
         {
             Ok(()) => self.status("Dragging WAV to DAW"),
@@ -1046,7 +1048,7 @@ impl Databend {
                     p.defaults(),
                     self.editor.track.state.audio.clone(),
                     range.clone(),
-                    self.editor.sample_rate,
+                    self.editor.sample_rate(),
                     seed(),
                 ),
                 params: p.defaults(),
@@ -1494,9 +1496,9 @@ impl Databend {
                 Align2::LEFT_BOTTOM,
                 format!(
                     "{:.3}s → {:.3}s  |  {:.3}s",
-                    range.start as f64 / self.editor.sample_rate as f64,
-                    range.end as f64 / self.editor.sample_rate as f64,
-                    range.len() as f64 / self.editor.sample_rate as f64
+                    range.start as f64 / self.editor.sample_rate() as f64,
+                    range.end as f64 / self.editor.sample_rate() as f64,
+                    range.len() as f64 / self.editor.sample_rate() as f64
                 ),
                 FontId::monospace(11.0),
                 AMBER,
@@ -1558,7 +1560,7 @@ impl Databend {
         if response.double_clicked() {
             if let Some(pos) = pointer {
                 if slices {
-                    let sample_rate = self.editor.sample_rate;
+                    let sample_rate = self.editor.sample_rate();
                     let t = &mut self.editor.track;
                     let hit = t
                         .state
@@ -1660,7 +1662,7 @@ impl Databend {
             && let (Some(pos), Some(drag)) = (pointer, self.drag)
         {
             let sample = to_sample(pos.x);
-            let sr = self.editor.sample_rate;
+            let sr = self.editor.sample_rate();
             let t = &mut self.editor.track;
             match drag {
                 Drag::Selection(start) => {
@@ -1722,7 +1724,7 @@ impl Databend {
                         self.stop();
                         let range = self.editor.track.range();
                         let input = self.editor.track.state.audio.clone();
-                        let sr = self.editor.sample_rate;
+                        let sr = self.editor.sample_rate();
                         self.task("Applying Transient Gate...", ctx, move || {
                             if dsp::detect_transients(&input[range.clone()], sr, 0.05).is_empty() {
                                 return Err("No transients detected in selection".into());

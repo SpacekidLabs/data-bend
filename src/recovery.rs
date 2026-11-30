@@ -69,7 +69,7 @@ impl Store {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
             let file = format!("audio-{}.wav", now.as_nanos());
-            wav::write_float(&self.dir.join(&file), samples, editor.sample_rate)
+            wav::write_float(&self.dir.join(&file), samples, editor.sample_rate())
                 .map_err(|e| e.to_string())?;
             Some((samples.clone(), file))
         };
@@ -181,7 +181,7 @@ fn migrate(old: Multitrack, path: &Path, dir: &Path) -> (Editor, Option<String>)
             .map(|x| x.filter(|x| x.is_finite()).unwrap_or(0.0))
             .collect();
         if Some(i) == active {
-            editor.track = Track::new();
+            editor.track = Track::new(old.sample_rate);
             let track = &mut editor.track;
             track.state.name = t.name;
             track.zoom = t.zoom;

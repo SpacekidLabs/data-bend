@@ -1,3 +1,4 @@
+use crate::dsp::rate;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{
     path::Path,
@@ -20,7 +21,8 @@ pub fn is_audio(path: &Path) -> bool {
         .is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()))
 }
 
-pub fn decode(path: &Path, target_rate: u32) -> Result<Vec<f32>, String> {
+/// Decodes a file at its own sample rate. Only rates the processors can't work at are converted.
+pub fn decode(path: &Path) -> Result<(Vec<f32>, u32), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|x| x.to_str()) {
@@ -43,7 +45,7 @@ pub fn decode(path: &Path, target_rate: u32) -> Result<Vec<f32>, String> {
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| e.to_string())?;
-    let mut source_rate = track.codec_params.sample_rate.unwrap_or(target_rate);
+    let mut source_rate = track.codec_params.sample_rate.unwrap_or(0);
     let mut out = vec![];
     loop {
         let packet = match format.next_packet() {
@@ -77,10 +79,11 @@ pub fn decode(path: &Path, target_rate: u32) -> Result<Vec<f32>, String> {
     if out.is_empty() {
         return Err("File contains no audio samples".into());
     }
-    if source_rate != target_rate {
-        out = crate::dsp::resample(&out, source_rate as f64 / target_rate as f64);
+    if source_rate == 0 {
+        return Err("File has no sample rate".into());
     }
-    Ok(out)
+    let rate = rate::editing_rate(source_rate);
+    Ok((rate::convert(&out, source_rate, rate), rate))
 }
 struct Playback {
     samples: Arc<Vec<f32>>,
@@ -319,13 +322,41 @@ mod tests {
             assert!(is_audio(&path));
             let values: Vec<i32> = (0..2000).map(|i| (i - 1000) * (full / 1000)).collect();
             std::fs::write(&path, aiff(bits, &values)).unwrap();
-            let audio = decode(&path, 48000).unwrap();
+            let (audio, rate) = decode(&path).unwrap();
+            assert_eq!(rate, 48000);
             assert_eq!(audio.len(), 2000, "{file}");
             for (x, v) in audio.iter().zip(&values) {
                 assert!((x - *v as f32 / full as f32).abs() < 1e-6, "{file}");
             }
         }
         assert!(!is_audio(Path::new("notes.txt")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn files_keep_their_own_rate() {
+        let dir = std::env::temp_dir().join(format!("databend-rate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 30 kHz at 96 kHz, which folded to 18 kHz when it was converted to 48 kHz.
+        let tone: Vec<f32> = (0..9600)
+            .map(|i| 0.5 * (i as f32 * std::f32::consts::TAU * 30.0 / 96.0).sin())
+            .collect();
+        for rate in [8000, 11025, 44100, 48000, 96000, 192000] {
+            let path = dir.join(format!("{rate}.wav"));
+            crate::wav::write(&path, &tone, rate).unwrap();
+            let (audio, found) = decode(&path).unwrap();
+            assert_eq!(found, rate);
+            let again = crate::wav::encode(&audio, rate).unwrap();
+            let file = std::fs::read(&path).unwrap();
+            assert_eq!(again.len(), file.len());
+            // 16 bit in, 16 bit out: within one step of the file.
+            for (a, b) in again[44..].chunks(2).zip(file[44..].chunks(2)) {
+                let value = |x: &[u8]| i16::from_le_bytes([x[0], x[1]]) as i32;
+                assert!((value(a) - value(b)).abs() <= 1);
+            }
+        }
+        let path = dir.join("slow.wav");
+        crate::wav::write(&path, &tone, 5512).unwrap();
+        assert_eq!(decode(&path).unwrap().1, 11024);
         let _ = std::fs::remove_dir_all(dir);
     }
     fn playback(samples: Vec<f32>, source_rate: u32) -> Playback {
