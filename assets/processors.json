@@ -965,9 +965,9 @@
   },
   {
     "id": "smear",
-    "label": "Spectral Smear",
+    "label": "Block Smear",
     "category": "Spectral & Spatial",
-    "title": "Spectral Smear",
+    "title": "Block Smear",
     "controls": {
       "windowSize": {
         "label": "Window Size",
@@ -1100,6 +1100,350 @@
     "category": "Spectral & Spatial",
     "title": "Spectral Rotator",
     "controls": {}
+  },
+  {
+    "id": "spectralSort",
+    "label": "Bin Sort",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Bin Sorter",
+    "controls": {
+      "size": {
+        "label": "Window Size",
+        "type": "select",
+        "options": [
+          {
+            "value": "2048",
+            "label": "2048"
+          },
+          {
+            "value": "512",
+            "label": "512"
+          },
+          {
+            "value": "1024",
+            "label": "1024"
+          },
+          {
+            "value": "4096",
+            "label": "4096"
+          },
+          {
+            "value": "8192",
+            "label": "8192"
+          }
+        ]
+      },
+      "group": {
+        "label": "Bins per Group",
+        "min": 2,
+        "max": 512,
+        "step": 1,
+        "defaultValue": 24,
+        "random": [
+          4,
+          128
+        ],
+        "randomLog": true
+      },
+      "order": {
+        "label": "Order",
+        "type": "select",
+        "options": [
+          {
+            "value": "up",
+            "label": "Quiet to Loud"
+          },
+          {
+            "value": "down",
+            "label": "Loud to Quiet"
+          }
+        ]
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1,
+        "random": [
+          0.6,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "id": "spectralFreeze",
+    "label": "Spectral Freeze",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Freeze",
+    "controls": {
+      "size": {
+        "label": "Window Size",
+        "type": "select",
+        "options": [
+          {
+            "value": "2048",
+            "label": "2048"
+          },
+          {
+            "value": "512",
+            "label": "512"
+          },
+          {
+            "value": "1024",
+            "label": "1024"
+          },
+          {
+            "value": "4096",
+            "label": "4096"
+          },
+          {
+            "value": "8192",
+            "label": "8192"
+          }
+        ]
+      },
+      "hold": {
+        "label": "Hold (ms)",
+        "min": 20,
+        "max": 5000,
+        "step": 10,
+        "defaultValue": 400,
+        "random": [
+          100,
+          2000
+        ],
+        "randomLog": true
+      },
+      "jitter": {
+        "label": "Phase Jitter",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0.05,
+        "random": [
+          0,
+          0.4
+        ]
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1,
+        "random": [
+          0.6,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "id": "spectralBlur",
+    "label": "Spectral Blur",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Blur",
+    "controls": {
+      "size": {
+        "label": "Window Size",
+        "type": "select",
+        "options": [
+          {
+            "value": "2048",
+            "label": "2048"
+          },
+          {
+            "value": "512",
+            "label": "512"
+          },
+          {
+            "value": "1024",
+            "label": "1024"
+          },
+          {
+            "value": "4096",
+            "label": "4096"
+          },
+          {
+            "value": "8192",
+            "label": "8192"
+          }
+        ]
+      },
+      "time": {
+        "label": "Time (ms)",
+        "min": 0,
+        "max": 2000,
+        "step": 1,
+        "defaultValue": 200,
+        "random": [
+          50,
+          1200
+        ],
+        "randomLog": true
+      },
+      "bins": {
+        "label": "Frequency (bins)",
+        "min": 0,
+        "max": 64,
+        "step": 1,
+        "defaultValue": 2,
+        "random": [
+          0,
+          24
+        ]
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1,
+        "random": [
+          0.6,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "id": "spectralGate",
+    "label": "Spectral Gate",
+    "category": "Spectral & Spatial",
+    "title": "Spectral Gate",
+    "controls": {
+      "size": {
+        "label": "Window Size",
+        "type": "select",
+        "options": [
+          {
+            "value": "2048",
+            "label": "2048"
+          },
+          {
+            "value": "512",
+            "label": "512"
+          },
+          {
+            "value": "1024",
+            "label": "1024"
+          },
+          {
+            "value": "4096",
+            "label": "4096"
+          },
+          {
+            "value": "8192",
+            "label": "8192"
+          }
+        ]
+      },
+      "threshold": {
+        "label": "Threshold (dB)",
+        "min": -80,
+        "max": -1,
+        "step": 1,
+        "defaultValue": -30,
+        "random": [
+          -60,
+          -12
+        ]
+      },
+      "keep": {
+        "label": "Keep",
+        "type": "select",
+        "options": [
+          {
+            "value": "loud",
+            "label": "Loud Bins"
+          },
+          {
+            "value": "quiet",
+            "label": "Quiet Bins"
+          }
+        ]
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1,
+        "random": [
+          0.6,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "id": "partialSwap",
+    "label": "Partial Swap",
+    "category": "Spectral & Spatial",
+    "title": "Partial Swapper",
+    "controls": {
+      "size": {
+        "label": "Window Size",
+        "type": "select",
+        "options": [
+          {
+            "value": "2048",
+            "label": "2048"
+          },
+          {
+            "value": "512",
+            "label": "512"
+          },
+          {
+            "value": "1024",
+            "label": "1024"
+          },
+          {
+            "value": "4096",
+            "label": "4096"
+          },
+          {
+            "value": "8192",
+            "label": "8192"
+          }
+        ]
+      },
+      "partials": {
+        "label": "Partials",
+        "min": 2,
+        "max": 64,
+        "step": 1,
+        "defaultValue": 12,
+        "random": [
+          4,
+          48
+        ]
+      },
+      "change": {
+        "label": "Reshuffle Chance",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 0,
+        "random": [
+          0,
+          0.2
+        ]
+      },
+      "mix": {
+        "label": "Dry/Wet Mix",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "defaultValue": 1,
+        "random": [
+          0.6,
+          1
+        ]
+      }
+    }
   },
   {
     "id": "waveletChaos",

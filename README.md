@@ -1,6 +1,6 @@
 # DATABEND
 
-DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 44 processors, and export WAV.
+DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 49 processors, and export WAV.
 
 The desktop app is native Rust: egui for the interface, CPAL for playback, Symphonia for decoding and RustFFT for spectral processing. It loads no JavaScript, HTML, Electron or webview.
 
@@ -90,6 +90,7 @@ Only the named fixtures are rewritten, one file per processor. A new processor n
 
 ### Notes
 
+- The spectral processors (Bin Sort, Spectral Freeze, Blur and Gate, Partial Swap) share one STFT (`src/dsp/stft.rs`) that gives the input back when nothing is changed. Block Smear, which used to be called Spectral Smear, works on blocks of samples.
 - DSP uses f64 arithmetic and f32 storage. Wavelet coefficients are the original's. Export rounds to 16 bit, so a 16-bit file that isn't edited comes out bit for bit.
 - Randomized effects stay random; a seeded generator makes tests reproducible.
 - The automation selectors and Melter's feedback control do nothing yet.

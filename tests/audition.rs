@@ -12,7 +12,7 @@ fn source() -> Arc<Sound> {
 #[test]
 fn every_effect_previews_the_selected_region_without_editing_and_commits_identically() {
     let processors = catalog::processors();
-    assert_eq!(processors.len(), 44);
+    assert_eq!(processors.len(), 49);
     for sr in [44100, 48000] {
         for p in &processors {
             let mut editor = Editor::new(sr);

@@ -3,6 +3,7 @@ mod clustering;
 mod destroy;
 pub mod level;
 pub mod rate;
+pub mod stft;
 mod transients;
 mod wavelet;
 mod waves;
@@ -128,6 +129,16 @@ fn raw(
     }
     if id.starts_with("wavelet") || ["scaleCorruptor", "entropyGlitch"].contains(&id) {
         return Ok(wavelet::process(id, r, p, rng));
+    }
+    let stft_based = [
+        "spectralSort",
+        "spectralFreeze",
+        "spectralBlur",
+        "spectralGate",
+        "partialSwap",
+    ];
+    if stft_based.contains(&id) {
+        return Ok(stft::process(id, r, guide, sr, p, rng));
     }
     if id == "wavesetKMeans" {
         return clustering::process(r, guide, sr, p, rng);
