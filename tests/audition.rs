@@ -24,7 +24,7 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
             let before = serde_json::to_vec(&editor).unwrap();
             let history = editor.track().history_index;
             let input = editor.track().state.audio.clone();
-            let range = editor.track().range(sr);
+            let range = editor.track().range();
             assert_eq!(range, 211..14501);
             let params = p.defaults();
             let mut session = EffectSession::new(

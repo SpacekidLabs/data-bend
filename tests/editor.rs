@@ -34,6 +34,59 @@ fn length_changes_keep_markers_in_bounds() {
     assert!(t.state.markers.windows(2).all(|w| w[0] < w[1]));
 }
 #[test]
+fn short_selections_are_used_as_they_are() {
+    let audio: Vec<f32> = (0..48000)
+        .map(|i| 0.3 * (i as f32 * 0.05).sin() + 0.1)
+        .collect();
+    // One sample, 1 ms, 15 ms and exactly 20 ms at 48 kHz.
+    for len in [1, 48, 720, 960] {
+        let selected = 1000..1000 + len;
+        let mut t = Track::new(0);
+        t.load(audio.clone(), "clip".into());
+        t.state.selection = Some(selected.clone());
+        assert_eq!(t.range(), selected);
+
+        t.delete();
+        assert_eq!(t.state.audio.len(), audio.len() - len);
+        assert_eq!(t.state.audio[..1000], audio[..1000]);
+        assert_eq!(t.state.audio[1000..], audio[1000 + len..]);
+        assert_eq!(t.state.selection, None);
+        t.undo();
+        assert_eq!(*t.state.audio, audio);
+
+        t.state.selection = Some(selected.clone());
+        t.duplicate();
+        assert_eq!(t.state.audio.len(), audio.len() + len);
+        assert_eq!(t.state.audio[1000 + len..1000 + 2 * len], audio[selected]);
+    }
+}
+#[test]
+fn empty_selections_never_delete_the_track() {
+    let mut t = Track::new(0);
+    t.load(vec![0.5; 1000], "clip".into());
+    t.state.selection = Some(300..300);
+    t.delete();
+    assert_eq!(t.state.audio.len(), 1000);
+    // Everything else treats it as no selection.
+    assert_eq!(t.range(), 0..1000);
+}
+#[test]
+fn processors_handle_short_audible_selections() {
+    let audio: Vec<f32> = (0..960).map(|i| 0.6 * (i as f32 * 0.05).sin()).collect();
+    for p in databend::catalog::processors() {
+        for len in [1, 2, 48, 720, 960] {
+            // An error is fine; a panic or non-finite audio is not.
+            if let Ok(out) = dsp::process(&p.id, &audio[..len], 48000, &p.defaults(), 1) {
+                assert!(out.iter().all(|x| x.is_finite()), "{}", p.id);
+            }
+        }
+    }
+    for len in [1, 2, 48, 720, 960] {
+        dsp::detect_transients(&audio[..len], 48000, 0.05);
+        dsp::transient_gate(&audio[..len], 48000, 0.5);
+    }
+}
+#[test]
 fn silence_remains_silent_after_gain_matching() {
     let mut r = vec![0.0; 1024];
     dsp::gain_match(&vec![0.4; 1024], &mut r);

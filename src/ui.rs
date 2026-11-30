@@ -342,8 +342,8 @@ impl Databend {
             audio.play(Arc::new(mix), sr, 2, self.playhead, len, None);
         } else {
             let t = self.editor.track();
-            let r = t.range(sr);
-            let has_loop = r.len() != t.state.audio.len() || t.state.selection.is_some();
+            let r = t.range();
+            let has_loop = r.len() != t.state.audio.len() || t.selection().is_some();
             let start = if has_loop {
                 if self.playhead >= r.start && self.playhead < r.end && !t.slices {
                     self.playhead
@@ -397,7 +397,7 @@ impl Databend {
         }
         self.stop();
         let track = self.editor.active;
-        let range = self.editor.track().range(self.editor.sample_rate);
+        let range = self.editor.track().range();
         let request = EffectSession::new(
             id.into(),
             params,
@@ -420,13 +420,13 @@ impl Databend {
         if self.busy() {
             return;
         }
-        if self.editor.track().state.selection.is_none() {
+        if self.editor.track().selection().is_none() {
             self.status("Select a region to pitch/time shift");
             return;
         }
         self.stop();
         let track = self.editor.active;
-        let range = self.editor.track().range(self.editor.sample_rate);
+        let range = self.editor.track().range();
         let input = self.editor.track().state.audio.clone();
         self.task("Pitch Shifting...", ctx, move || {
             Ok(Job::Processed {
@@ -808,16 +808,14 @@ impl Databend {
                         }
                         if icon_button(ui, "copy", "Duplicate Selection (Cmd+D)", false).clicked() {
                             self.stop();
-                            let sr = self.editor.sample_rate;
-                            self.editor.track_mut().duplicate(sr);
+                            self.editor.track_mut().duplicate();
                             self.dirty = true;
                         }
                         if icon_button(ui, "delete", "Delete Selection (Backspace)", false)
                             .clicked()
                         {
                             self.stop();
-                            let sr = self.editor.sample_rate;
-                            self.editor.track_mut().delete(sr);
+                            self.editor.track_mut().delete();
                             self.dirty = true;
                         }
                         ui.add_space(12.0);
@@ -858,7 +856,7 @@ impl Databend {
     }
     fn start_drag(&mut self, frame: &eframe::Frame) {
         let t = self.editor.track();
-        let range = t.range(self.editor.sample_rate);
+        let range = t.range();
         if range.is_empty() {
             return;
         }
@@ -963,14 +961,12 @@ impl Databend {
             }
             Some("duplicate") => {
                 self.stop();
-                let sr = self.editor.sample_rate;
-                self.editor.track_mut().duplicate(sr);
+                self.editor.track_mut().duplicate();
                 self.dirty = true;
             }
             Some("delete") => {
                 self.stop();
-                let sr = self.editor.sample_rate;
-                self.editor.track_mut().delete(sr);
+                self.editor.track_mut().delete();
                 self.dirty = true;
             }
             Some("fullscreen") => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
@@ -1063,7 +1059,7 @@ impl Databend {
         }
         if let Some(i) = selected {
             let p = self.processors[i].clone();
-            let range = self.editor.track().range(self.editor.sample_rate);
+            let range = self.editor.track().range();
             self.modal = Some(Modal {
                 effect: EffectSession::new(
                     p.id.clone(),
@@ -1751,7 +1747,7 @@ impl Databend {
                         self.gate_ratio = 0.0;
                         if ratio > 0.01 {
                             self.stop();
-                            let range = self.editor.track().range(self.editor.sample_rate);
+                            let range = self.editor.track().range();
                             let input = self.editor.track().state.audio.clone();
                             let sr = self.editor.sample_rate;
                             let track = self.editor.active;
@@ -1775,6 +1771,9 @@ impl Databend {
                         self.dirty = true;
                     }
                     _ => {
+                        // A drag that covers no samples selects nothing.
+                        let t = self.editor.track_mut();
+                        t.state.selection = t.selection();
                         self.dirty = true;
                     }
                 }

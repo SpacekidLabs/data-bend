@@ -50,12 +50,13 @@ impl Track {
             unfaded: None,
         }
     }
-    pub fn range(&self, sr: u32) -> Range<usize> {
-        self.state
-            .selection
-            .clone()
-            .filter(|r| r.end > r.start && r.len() as f64 / sr as f64 > 0.02)
-            .unwrap_or(0..self.state.audio.len())
+    /// The selection, unless it is empty. However short, it is what edits act on.
+    pub fn selection(&self) -> Option<Range<usize>> {
+        self.state.selection.clone().filter(|r| !r.is_empty())
+    }
+    /// The selection, or the whole track when nothing is selected.
+    pub fn range(&self) -> Range<usize> {
+        self.selection().unwrap_or(0..self.state.audio.len())
     }
     pub fn checkpoint(&mut self) {
         self.history.truncate(self.history_index + 1);
@@ -130,16 +131,15 @@ impl Track {
         self.unfaded = None;
         self.checkpoint();
     }
-    pub fn duplicate(&mut self, sr: u32) {
-        let range = self.range(sr);
+    pub fn duplicate(&mut self) {
+        let range = self.range();
         let audio = self.state.audio[range.clone()].to_vec();
         self.replace(range.end..range.end, audio, false);
     }
-    pub fn delete(&mut self, sr: u32) {
-        if self.state.selection.is_none() {
+    pub fn delete(&mut self) {
+        let Some(range) = self.selection() else {
             return;
-        }
-        let range = self.range(sr);
+        };
         self.replace(range, vec![], true);
         self.state.selection = None;
         self.history[self.history_index] = self.state.clone();
