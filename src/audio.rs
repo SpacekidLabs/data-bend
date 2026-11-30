@@ -83,6 +83,23 @@ struct Playback {
     phase: f64,
 }
 impl Playback {
+    /// The sample at `frame`. Just before the loop seam it fades into what leads up to
+    /// the loop start, so the jump back is continuous and the loop start keeps its attack.
+    fn at(&self, frame: usize, ch: usize) -> f64 {
+        let sample = |f: usize| self.samples[f * self.channels + ch] as f64;
+        let x = sample(frame);
+        let Some(start) = self.loop_start else {
+            return x;
+        };
+        let fade = (self.source_rate as usize / 500).min((self.end - start) / 4);
+        let left = self.end - frame;
+        if left > fade {
+            return x;
+        }
+        let w = 0.5 + 0.5 * (std::f64::consts::PI * left as f64 / (fade + 1) as f64).cos();
+        let lead = sample(start.saturating_sub(left));
+        x + (lead - x) * w
+    }
     fn render(
         &mut self,
         write: &mut dyn FnMut(usize, f32),
@@ -103,14 +120,14 @@ impl Playback {
             for ch in 0..channels {
                 let val = if active {
                     let source_ch = if self.channels == 1 { 0 } else { ch.min(1) };
-                    let a = self.samples[self.position * self.channels + source_ch];
+                    let a = self.at(self.position, source_ch);
                     let next = if self.position + 1 < self.end {
                         self.position + 1
                     } else {
                         self.loop_start.unwrap_or(self.position)
                     };
-                    let b = self.samples[next * self.channels + source_ch];
-                    (a as f64 + (b as f64 - a as f64) * self.phase) as f32
+                    let b = self.at(next, source_ch);
+                    (a + (b - a) * self.phase) as f32
                 } else {
                     0.0
                 };
@@ -302,6 +319,25 @@ mod tests {
         let out = render(&mut p, 8, 48000, &AtomicBool::new(true));
         let mono: Vec<_> = out.chunks_exact(2).map(|f| f[0]).collect();
         assert_eq!(mono, [0.0, 0.5, 1.0, 0.5, 0.0, 0.5, 1.0, 0.5]);
+    }
+    #[test]
+    fn loops_have_no_jump_at_the_seam() {
+        let tone = |i: usize| 0.8 * (i as f32 * 0.0611 + 1.0).sin();
+        let step = 0.8 * 0.0611;
+        for (start, rate) in [(0, 48000), (0, 44100), (3000, 48000), (3000, 44100)] {
+            let mut p = playback((0..9777).map(tone).collect(), 48000);
+            p.loop_start = Some(start);
+            p.position = start;
+            let out = render(&mut p, 40000, rate, &AtomicBool::new(true));
+            let jump = out
+                .chunks_exact(2)
+                .map(|f| f[0])
+                .collect::<Vec<_>>()
+                .windows(2)
+                .map(|w| (w[0] - w[1]).abs())
+                .fold(0.0, f32::max);
+            assert!(jump < step * 1.6, "loop from {start} at {rate}: {jump}");
+        }
     }
     #[test]
     fn empty_audio_does_not_start_and_one_shot_ends_in_silence() {

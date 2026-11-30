@@ -564,7 +564,8 @@ impl Databend {
                         track,
                         adjust,
                     } => {
-                        self.editor.tracks[track].replace(range, audio, adjust);
+                        let fade = self.editor.edge_fade();
+                        self.editor.tracks[track].splice(range, audio, adjust, fade);
                         self.dirty = true;
                         self.status("Processed");
                     }
@@ -707,6 +708,13 @@ impl Databend {
                     if button(ui, "Destroy Selection").clicked() {
                         self.process("destroy", serde_json::json!({}), ctx);
                         ui.close_menu();
+                    }
+                    if ui
+                        .checkbox(&mut self.editor.hard_cuts, "Hard Cuts")
+                        .on_hover_text("No crossfade at the edges of processed regions")
+                        .changed()
+                    {
+                        self.dirty = true;
                     }
                     if button(ui, "Toggle Fullscreen").clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(

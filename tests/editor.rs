@@ -61,6 +61,52 @@ fn short_selections_are_used_as_they_are() {
     }
 }
 #[test]
+fn processed_regions_meet_their_neighbours_without_a_jump() {
+    let audio: Vec<f32> = (0..48000)
+        .map(|i| 0.8 * (i as f32 * 0.0611).sin())
+        .collect();
+    let step = |x: &[f32]| {
+        x.windows(2)
+            .map(|w| (w[0] - w[1]).abs())
+            .fold(0.0, f32::max)
+    };
+    let range = 10013..30029;
+    let region = &audio[range.clone()];
+    // Same length, longer, shorter and silent.
+    for processed in [
+        region.iter().rev().copied().collect::<Vec<_>>(),
+        region.repeat(2),
+        region[..5000].to_vec(),
+        vec![0.0; region.len()],
+        region.iter().map(|x| -x).collect(),
+    ] {
+        let mut t = Track::new(0);
+        t.load(audio.clone(), "clip".into());
+        t.splice(range.clone(), processed.clone(), false, 96);
+        let seams = [range.start, range.start + processed.len()];
+        for seam in seams {
+            let around = &t.state.audio[seam - 150..seam + 150];
+            assert!(step(around) < 0.0611 * 1.4, "{}", step(around));
+        }
+        // Nothing outside the region changes.
+        assert_eq!(t.state.audio[..range.start], audio[..range.start]);
+        assert_eq!(
+            t.state.audio[range.start + processed.len()..],
+            audio[range.end..]
+        );
+    }
+    let reversed: Vec<f32> = region.iter().rev().copied().collect();
+    let mut hard = Track::new(0);
+    hard.load(audio.clone(), "clip".into());
+    hard.splice(range.clone(), reversed.clone(), false, 0);
+    assert_eq!(hard.state.audio[range.clone()], reversed);
+    // At the ends of the file there is nothing to blend into.
+    let mut whole = Track::new(0);
+    whole.load(audio.clone(), "clip".into());
+    whole.splice(0..48000, vec![0.5; 48000], false, 96);
+    assert!(whole.state.audio.iter().all(|&x| x == 0.5));
+}
+#[test]
 fn empty_selections_never_delete_the_track() {
     let mut t = Track::new(0);
     t.load(vec![0.5; 1000], "clip".into());

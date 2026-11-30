@@ -131,6 +131,34 @@ impl Track {
         self.unfaded = None;
         self.checkpoint();
     }
+    /// Puts a processed region back, blending `fade` samples at each edge into the
+    /// source so it meets its neighbours without a jump.
+    pub fn splice(
+        &mut self,
+        range: Range<usize>,
+        mut processed: Vec<f32>,
+        adjust_selection: bool,
+        fade: usize,
+    ) {
+        let source = &self.state.audio;
+        let n = fade.min(range.len() / 2).min(processed.len() / 2);
+        let weight = |i: usize| 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / n as f32).cos();
+        if range.start > 0 {
+            for i in 0..n {
+                let dry = source[range.start + i];
+                processed[i] = dry + (processed[i] - dry) * weight(i);
+            }
+        }
+        if range.end < source.len() {
+            let len = processed.len();
+            for i in 0..n {
+                let dry = source[range.end - 1 - i];
+                let wet = processed[len - 1 - i];
+                processed[len - 1 - i] = dry + (wet - dry) * weight(i);
+            }
+        }
+        self.replace(range, processed, adjust_selection);
+    }
     pub fn duplicate(&mut self) {
         let range = self.range();
         let audio = self.state.audio[range.clone()].to_vec();
@@ -216,6 +244,9 @@ pub struct Editor {
     pub sample_rate: u32,
     pub threshold: f64,
     pub sample_folder: Option<std::path::PathBuf>,
+    /// Paste processed regions as they are, with no crossfade at their edges.
+    #[serde(default)]
+    pub hard_cuts: bool,
 }
 impl Editor {
     pub fn new(sr: u32) -> Self {
@@ -225,6 +256,7 @@ impl Editor {
             sample_rate: sr,
             threshold: 0.08,
             sample_folder: None,
+            hard_cuts: false,
         }
     }
     pub fn track(&self) -> &Track {
@@ -232,6 +264,14 @@ impl Editor {
     }
     pub fn track_mut(&mut self) -> &mut Track {
         &mut self.tracks[self.active]
+    }
+    /// Length of the crossfade at the edges of a processed region: 2 ms.
+    pub fn edge_fade(&self) -> usize {
+        if self.hard_cuts {
+            0
+        } else {
+            self.sample_rate as usize / 500
+        }
     }
     pub fn mixdown(&self, stereo: bool) -> Vec<f32> {
         let length = self

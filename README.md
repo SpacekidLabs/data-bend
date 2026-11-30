@@ -50,6 +50,8 @@ The original fonts, palette, toolbar, waveform envelopes, processor names, param
 
 Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
+A processed region is blended into its neighbours over 2 ms at each edge. Choose Hard Cuts in the logo's context menu to paste it as it is. Loops fade over the same time into what leads up to the loop start, during playback only.
+
 Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, track settings, selection and folder are.
 
 ## Tests
