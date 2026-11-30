@@ -31,8 +31,8 @@ impl RenderRequest {
             return Err("Select a non-empty audio region".into());
         }
         let mut output = dsp::process(&self.id, input, self.sample_rate, &self.params, self.seed)?;
-        if !["wavesetKMeans", "spectralRotator"].contains(&self.id.as_str()) {
-            dsp::gain_match(input, &mut output);
+        if dsp::matches_level(&self.id) {
+            dsp::gain_match(input, &mut output, self.sample_rate);
         }
         Ok(Arc::new(output))
     }

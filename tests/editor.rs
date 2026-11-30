@@ -87,21 +87,6 @@ fn processors_handle_short_audible_selections() {
     }
 }
 #[test]
-fn silence_remains_silent_after_gain_matching() {
-    let mut r = vec![0.0; 1024];
-    dsp::gain_match(&vec![0.4; 1024], &mut r);
-    assert!(r.iter().all(|&x| x == 0.0));
-}
-#[test]
-fn gain_match_obeys_original_rms_limit_and_clip() {
-    let mut out = vec![0.0001; 100];
-    dsp::gain_match(&vec![0.5; 100], &mut out);
-    assert!((out[0] - 0.0012).abs() < 1e-8);
-    let mut out = vec![2.0, -2.0];
-    dsp::gain_match(&[1.0, -1.0], &mut out);
-    assert_eq!(out, [1.0, -1.0]);
-}
-#[test]
 fn fades_are_reversible_and_do_not_accumulate() {
     let mut t = Track::new(0);
     t.load(vec![1.0; 100], "clip".into());

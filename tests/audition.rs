@@ -49,8 +49,8 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
             assert!(preview.iter().all(|x| x.is_finite()), "{}", p.id);
             let mut expected =
                 dsp::process(&p.id, &input[range.clone()], sr, &params, 713).unwrap();
-            if !["wavesetKMeans", "spectralRotator"].contains(&p.id.as_str()) {
-                dsp::gain_match(&input[range.clone()], &mut expected);
+            if dsp::matches_level(&p.id) {
+                dsp::gain_match(&input[range.clone()], &mut expected, sr);
             }
             assert_eq!(*preview, expected, "{} audition processing", p.id);
             assert_eq!(

@@ -1,9 +1,11 @@
 //! Compatibility DSP: f64 arithmetic with f32 stores matches JS Number/Float32Array.
 mod clustering;
 mod destroy;
+pub mod level;
 mod transients;
 mod wavelet;
 mod waves;
+pub use level::{gain_match, matches_level};
 use serde_json::Value;
 use std::f64::consts::PI;
 pub use transients::{detect_transients, gate as transient_gate};
@@ -51,26 +53,6 @@ pub fn resample(r: &[f32], rate: f64) -> Vec<f32> {
             (r[a] as f64 * (1.0 - f) + r[b] as f64 * f) as f32
         })
         .collect()
-}
-pub fn gain_match(input: &[f32], out: &mut [f32]) {
-    let rms = |r: &[f32]| {
-        if r.is_empty() {
-            1e-6
-        } else {
-            (r.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / r.len() as f64).sqrt()
-        }
-    };
-    let scale = (rms(input) / rms(out).max(1e-6)).min(12.0);
-    for x in out {
-        if scale.is_finite() && (scale - 1.0).abs() > 0.001 && scale > 0.0 {
-            *x = (*x as f64 * scale) as f32;
-        }
-        *x = if x.is_finite() {
-            x.clamp(-1.0, 1.0)
-        } else {
-            0.0
-        };
-    }
 }
 pub fn process(id: &str, r: &[f32], sr: u32, p: &Value, seed: u32) -> Result<Vec<f32>, String> {
     if !(8000..=384000).contains(&sr) {

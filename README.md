@@ -48,7 +48,7 @@ The tag has to match the `Cargo.toml` version. [spacekidlabs.com/download](https
 
 The original fonts, palette, toolbar, waveform envelopes, processor names, parameter ranges and keyboard shortcuts carry over from the JavaScript app. The logo's context menu has the hidden multitrack, Destroy and slice-kit actions. Double-click the empty canvas, or choose Sample Browser from the waveform's context menu, to browse a folder.
 
-Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview.
+Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
 Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, track settings, selection and folder are.
 
@@ -70,7 +70,7 @@ This evaluates the processors in `web/app.js` and rewrites `assets/processors.js
 
 ### Compatibility notes
 
-- DSP uses f64 arithmetic and f32 storage, to match JavaScript Number / Float32Array rounding. Wavelet coefficients, PCM16 truncation, the 12× RMS gain cap, clipping and legacy zero-value defaults are kept.
+- DSP uses f64 arithmetic and f32 storage, to match JavaScript Number / Float32Array rounding. Wavelet coefficients, PCM16 truncation, and legacy zero-value defaults are kept.
 - Randomized effects stay random; a seeded generator makes tests reproducible. Waveset Scramble uses a native shuffle instead of V8's implementation-dependent random sort.
 - The original automation selectors were never connected to the processor options, so they stay inactive here. Melter's feedback control is also inactive, as in the original.
 
