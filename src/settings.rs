@@ -14,6 +14,26 @@ pub struct Settings {
     pub favourites: Vec<String>,
     /// Processors by when they were last committed, the latest first.
     pub recent: Vec<String>,
+    pub grid: Grid,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grid {
+    pub by_tempo: bool,
+    pub parts: usize,
+    pub bpm: f64,
+    /// Beats per slice.
+    pub beats: f64,
+}
+impl Default for Grid {
+    fn default() -> Self {
+        Self {
+            by_tempo: false,
+            parts: 16,
+            bpm: 120.0,
+            beats: 1.0,
+        }
+    }
 }
 impl Settings {
     pub fn toggle_favourite(&mut self, id: &str) {

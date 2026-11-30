@@ -19,6 +19,7 @@ use std::{
 };
 mod controls;
 mod fx_list;
+mod slicing;
 #[cfg(test)]
 mod tests;
 const BG: Color32 = Color32::from_rgb(7, 7, 9);
@@ -145,7 +146,7 @@ enum Drag {
     End,
     FadeIn,
     FadeOut,
-    Marker(usize),
+    Marker(usize, usize),
     Pan([f64; 2]),
     Gate(f32),
 }
@@ -206,6 +207,7 @@ pub struct Databend {
     status_until: Instant,
     processors: Vec<Processor>,
     fx: fx_list::FxList,
+    slicing: bool,
     modal: Option<Modal>,
     browser: bool,
     files: Vec<PathBuf>,
@@ -283,6 +285,7 @@ impl Databend {
             status_until: Instant::now() + Duration::from_secs(20),
             processors: catalog::processors(),
             fx: Default::default(),
+            slicing: false,
             modal: None,
             browser: false,
             files: vec![],
@@ -617,7 +620,7 @@ impl Databend {
                     }
                     Job::Saved(message) => self.status(message),
                     Job::Markers(markers) => {
-                        self.editor.track.state.markers = markers;
+                        self.editor.track.set_detected(markers);
                         self.editor.track.slices = true;
                         self.dirty = true;
                         self.status("Slices detected");
@@ -635,6 +638,11 @@ impl Databend {
             self.editor.track.state.selection = None;
             return;
         }
+        // Slices that are there already are shown as they are.
+        if self.editor.track.state.markers.len() > 1 {
+            self.editor.track.slices = true;
+            return;
+        }
         self.detect(ctx);
     }
     fn detect(&mut self, ctx: &egui::Context) {
@@ -646,12 +654,11 @@ impl Databend {
         let sr = self.editor.sample_rate();
         let threshold = self.editor.threshold;
         self.task("Detecting transients...", ctx, move || {
-            let mut m = dsp::detect_transients(&audio.guide(), sr, threshold);
-            m.insert(0, 0);
-            m.push(audio.len());
-            m.sort_unstable();
-            m.dedup();
-            Ok(Job::Markers(m))
+            Ok(Job::Markers(dsp::detect_transients(
+                &audio.guide(),
+                sr,
+                threshold,
+            )))
         });
     }
     fn refresh_folder(&mut self) {
@@ -765,7 +772,7 @@ impl Databend {
                     }
                 });
                 let center_width = if self.editor.track.slices {
-                    760.0
+                    825.0
                 } else {
                     650.0
                 };
@@ -779,6 +786,7 @@ impl Databend {
                         || self.modal.is_some()
                         || self.browser
                         || self.fx.open
+                        || self.slicing
                         || self.clear_confirm
                     {
                         ui.disable();
@@ -821,13 +829,21 @@ impl Databend {
                         }
                         if self.editor.track.slices {
                             ui.spacing_mut().slider_width = 75.0;
-                            let r = ui.add(
-                                egui::Slider::new(&mut self.editor.threshold, 0.01..=0.5)
-                                    .step_by(0.01)
-                                    .show_value(false),
-                            );
+                            let r = ui
+                                .add(
+                                    egui::Slider::new(&mut self.editor.threshold, 0.01..=0.5)
+                                        .step_by(0.01)
+                                        .show_value(false),
+                                )
+                                .on_hover_text("Detect again at this threshold. Hand edits stay.");
                             if r.drag_stopped() || r.changed() && !r.dragged() {
                                 self.detect(ctx);
+                            }
+                            if button(ui, "Grid")
+                                .on_hover_text("Slice to a grid, detect again or start over")
+                                .clicked()
+                            {
+                                self.slicing = true;
                             }
                         }
                         if button(ui, "Export")
@@ -957,6 +973,7 @@ impl Databend {
                 (egui::Key::ArrowRight, "next"),
                 (egui::Key::R, "reverse"),
                 (egui::Key::A, "dry"),
+                (egui::Key::M, "marker"),
                 (egui::Key::F11, "fullscreen"),
             ] {
                 if i.consume_key(egui::Modifiers::NONE, key) {
@@ -969,6 +986,7 @@ impl Databend {
                 self.cancel_modal();
             } else {
                 self.fx.open = false;
+                self.slicing = false;
                 self.browser = false;
                 self.stop();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -990,7 +1008,7 @@ impl Databend {
         if self.busy() || self.clear_confirm {
             return;
         }
-        if self.modal.is_some() || self.browser {
+        if self.modal.is_some() || self.browser || self.slicing {
             if action == Some("play") {
                 self.stop();
             }
@@ -1002,6 +1020,10 @@ impl Databend {
             Some("load") => self.open_file(ctx),
             Some("export") => self.export(ctx),
             Some("slices") => self.toggle_slices(ctx),
+            Some("marker") if self.editor.track.slices => {
+                self.editor.track.add_marker(self.playhead);
+                self.dirty = true;
+            }
             Some("reverse") => self.process("reverse", serde_json::json!({}), ctx),
             Some("pitchUp") => self.pitch(1.059463094, ctx),
             Some("pitchDown") => self.pitch(1.0 / 1.059463094, ctx),
@@ -1435,6 +1457,15 @@ impl Databend {
                 AMBER,
             );
         }
+        if slices {
+            painter.text(
+                rect.right_bottom() - Vec2::new(12.0, 10.0),
+                Align2::RIGHT_BOTTOM,
+                "DBL-CLICK: ADD / REMOVE MARKER    DRAG: MOVE    M: MARKER AT PLAYHEAD",
+                FontId::monospace(10.0),
+                MUTED,
+            );
+        }
         let head = if self.playing() && !self.preview {
             self.audio.as_ref().map_or(self.playhead, Audio::position)
         } else {
@@ -1492,7 +1523,6 @@ impl Databend {
         if response.double_clicked() {
             if let Some(pos) = pointer {
                 if slices {
-                    let sample_rate = self.editor.sample_rate();
                     let t = &mut self.editor.track;
                     let hit = t
                         .state
@@ -1503,16 +1533,10 @@ impl Databend {
                         .take(t.state.markers.len().saturating_sub(2))
                         .find(|(_, m)| (to_x(**m) - pos.x).abs() < 8.0)
                         .map(|(i, _)| i);
-                    if let Some(i) = hit {
-                        t.state.markers.remove(i);
-                    } else {
-                        let sample = t.snap(to_sample(pos.x), sample_rate);
-                        let t = &mut self.editor.track;
-                        t.state.markers.push(sample);
-                        t.state.markers.sort_unstable();
-                        t.state.markers.dedup();
+                    match hit {
+                        Some(i) => t.remove_marker(i),
+                        None => t.add_marker(to_sample(pos.x)),
                     }
-                    self.editor.track.checkpoint();
                     self.dirty = true;
                 } else {
                     self.editor.track.state.selection = None;
@@ -1564,7 +1588,7 @@ impl Databend {
                 } else {
                     None
                 } {
-                    Drag::Marker(i)
+                    Drag::Marker(i, t.state.markers[i])
                 } else if let Some(range) = selection.clone() {
                     let a = to_x(range.start);
                     let b = to_x(range.end);
@@ -1624,7 +1648,7 @@ impl Databend {
                         t.preview_fades();
                     }
                 }
-                Drag::Marker(i) => {
+                Drag::Marker(i, _) => {
                     let snapped = t.snap(sample, sr);
                     t.state.markers[i] = snapped.clamp(
                         t.state.markers[i - 1] + 1,
@@ -1670,7 +1694,11 @@ impl Databend {
                         });
                     }
                 }
-                Drag::FadeIn | Drag::FadeOut | Drag::Marker(_) => {
+                Drag::Marker(i, from) => {
+                    self.editor.track.marker_moved(i, from);
+                    self.dirty = true;
+                }
+                Drag::FadeIn | Drag::FadeOut => {
                     self.editor.track.checkpoint();
                     self.dirty = true;
                 }
@@ -1753,6 +1781,7 @@ impl Databend {
         if !t.slices
             || t.selected_slice().is_none()
             || self.fx.open
+            || self.slicing
             || self.browser
             || self.modal.is_some()
         {
@@ -1772,7 +1801,8 @@ impl Databend {
                     .inner_margin(8)
                     .show(ui, |ui| {
                         ui.add_enabled_ui(!busy, |ui| {
-                            ui.horizontal(|ui| {
+                            ui.set_max_width(ctx.screen_rect().width() - 40.0);
+                            ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 3.0;
                                 if button(ui, "◀").clicked() {
                                     self.navigate_slice(-1);
@@ -1795,6 +1825,23 @@ impl Databend {
                                 if response.drag_started() {
                                     self.start_drag(frame);
                                 }
+                                ui.separator();
+                                if button(ui, "Split")
+                                    .on_hover_text("Cut this slice in half")
+                                    .clicked()
+                                {
+                                    self.editor.track.split_slice();
+                                    self.dirty = true;
+                                }
+                                ui.add_enabled_ui(selected + 1 < count, |ui| {
+                                    if button(ui, "Merge")
+                                        .on_hover_text("Join with the next slice")
+                                        .clicked()
+                                    {
+                                        self.editor.track.merge_slice();
+                                        self.dirty = true;
+                                    }
+                                });
                                 ui.separator();
                                 for (label, id) in [
                                     ("⟲ Rev", "reverse"),
@@ -1884,6 +1931,7 @@ impl Databend {
             });
         self.slice_toolbar(ctx, frame);
         self.fx_list(ctx);
+        self.slicing(ctx);
         self.modal(ctx);
         self.browser(ctx);
         if self.clear_confirm {

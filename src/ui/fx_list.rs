@@ -118,7 +118,7 @@ impl Databend {
                         }
                         let search = ui.add(
                             egui::TextEdit::singleline(&mut self.fx.query)
-                                .hint_text("Type to find")
+                                .hint_text(RichText::new("Type to find").color(MUTED))
                                 .desired_width(200.0),
                         );
                         if ctx.memory(|m| m.focused().is_none()) {

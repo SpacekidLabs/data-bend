@@ -6,8 +6,8 @@ struct App {
     ctx: egui::Context,
     app: Databend,
     time: f64,
-    /// Every text drawn in the last frame, with its position.
-    texts: Vec<(String, Rect)>,
+    /// What the last frame drew.
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 impl App {
     fn new(name: &str) -> Self {
@@ -22,7 +22,7 @@ impl App {
             ctx,
             app,
             time: 0.0,
-            texts: vec![],
+            shapes: vec![],
         };
         app.frames(3);
         app
@@ -45,10 +45,15 @@ impl App {
             ..Default::default()
         };
         let output = self.ctx.run(input, |ctx| self.app.frame(ctx, None));
-        self.texts.clear();
-        for clipped in &output.shapes {
-            collect(&clipped.shape, &mut self.texts);
+        self.shapes = output.shapes;
+    }
+    /// Every text in the last frame, with its position.
+    fn texts(&self) -> Vec<(String, Rect)> {
+        let mut texts = vec![];
+        for clipped in &self.shapes {
+            collect(&clipped.shape, &mut texts);
         }
+        texts
     }
     fn frames(&mut self, count: usize) {
         for _ in 0..count {
@@ -67,7 +72,11 @@ impl App {
         panic!("still busy: {}", self.app.progress);
     }
     fn find(&self, text: &str) -> Option<Rect> {
-        self.texts.iter().rev().find(|t| t.0 == text).map(|t| t.1)
+        self.texts()
+            .into_iter()
+            .rev()
+            .find(|t| t.0 == text)
+            .map(|t| t.1)
     }
     fn click_at(&mut self, pos: Pos2) {
         let button = |pressed| Event::PointerButton {
@@ -85,7 +94,7 @@ impl App {
     }
     fn click(&mut self, text: &str) {
         let Some(rect) = self.find(text) else {
-            let all: Vec<_> = self.texts.iter().map(|t| t.0.as_str()).collect();
+            let all: Vec<_> = self.texts().into_iter().map(|t| t.0).collect();
             panic!("no {text:?} among {all:?}");
         };
         self.click_at(rect.center());
@@ -140,14 +149,16 @@ fn random_changes_every_control_but_the_locked_ones() {
         assert_ne!(before[key], after[key], "{key}");
     }
     // The first lock belongs to the first control, the menu.
-    let lock = a.texts.iter().find(|t| t.0 == "Lock").unwrap().1;
+    let lock = a.texts().iter().find(|t| t.0 == "Lock").unwrap().1;
     a.click_at(lock.center());
+    let mut last = after.clone();
     for _ in 0..5 {
         a.click("Random");
-        let now = &a.app.modal.as_ref().unwrap().params;
+        let now = a.app.modal.as_ref().unwrap().params.clone();
         assert_eq!(now["mode"], after["mode"]);
+        assert_ne!(now["mix"], last["mix"]);
+        last = now;
     }
-    assert_ne!(a.app.modal.as_ref().unwrap().params["mix"], after["mix"]);
     // The lock is still there at the next launch.
     let dir = a.app.data_dir.clone();
     let again = App::open(dir.clone());
@@ -229,4 +240,33 @@ fn the_fonts_have_the_symbols_the_interface_uses() {
     for c in "★☆✂◀▶⟲½×⤴⤵↑↓↙→".chars() {
         assert!(a.ctx.fonts(|f| f.has_glyph(&font, c)), "{c}");
     }
+}
+#[test]
+fn slices_are_made_and_edited_with_the_controls() {
+    let mut a = App::with_sound("slices");
+    a.key(Key::T);
+    a.settle();
+    assert!(a.app.editor.track.slices);
+    a.click("Grid");
+    a.click("Slice");
+    assert_eq!(a.app.editor.track.state.markers.len(), 17);
+    // Slices that are there are not detected over when they are shown again.
+    a.key(Key::T);
+    a.key(Key::T);
+    a.settle();
+    assert_eq!(a.app.editor.track.state.markers.len(), 17);
+    a.app.editor.track.select_slice(3);
+    a.frames(2);
+    a.click("Merge");
+    assert_eq!(a.app.editor.track.state.markers.len(), 16);
+    a.click("Split");
+    assert_eq!(a.app.editor.track.state.markers.len(), 17);
+    a.app.playhead = 1500;
+    a.key(Key::M);
+    assert_eq!(a.app.editor.track.state.markers.len(), 18);
+    a.click("Grid");
+    a.click("Clear");
+    assert_eq!(a.app.editor.track.state.markers, [0, 48000]);
+    a.key_with(Key::Z, Modifiers::COMMAND);
+    assert_eq!(a.app.editor.track.state.markers.len(), 18);
 }

@@ -12,6 +12,12 @@ pub struct Snapshot {
     pub audio: Arc<Sound>,
     pub selection: Option<Range<usize>>,
     pub markers: Vec<usize>,
+    /// Markers placed or moved by hand. Detect keeps them.
+    #[serde(default)]
+    pub placed: Vec<usize>,
+    /// Where a marker was taken away by hand. Detect puts none back there.
+    #[serde(default)]
+    pub removed: Vec<usize>,
     pub fades: [usize; 2],
     pub name: String,
     pub sample_rate: u32,
@@ -40,6 +46,8 @@ impl Track {
             audio: silence(),
             selection: None,
             markers: vec![],
+            placed: vec![],
+            removed: vec![],
             fades: [0, 0],
             name: "Untitled".into(),
             sample_rate,
@@ -126,6 +134,8 @@ impl Track {
             audio: Arc::new(audio.into()),
             selection: None,
             markers: vec![],
+            placed: vec![],
+            removed: vec![],
             fades: [0, 0],
             name,
             sample_rate,
@@ -158,15 +168,18 @@ impl Track {
                 .collect(),
         );
         let delta = processed.len() as isize - range.len() as isize;
-        for marker in &mut self.state.markers {
-            if *marker >= range.end {
-                *marker = (*marker as isize + delta).max(0) as usize;
-            } else if *marker > range.start {
-                *marker = range.start + (*marker - range.start).min(processed.len());
+        let state = &mut self.state;
+        for list in [&mut state.markers, &mut state.placed, &mut state.removed] {
+            for marker in list.iter_mut() {
+                if *marker >= range.end {
+                    *marker = (*marker as isize + delta).max(0) as usize;
+                } else if *marker > range.start {
+                    *marker = range.start + (*marker - range.start).min(processed.len());
+                }
             }
+            list.sort_unstable();
+            list.dedup();
         }
-        self.state.markers.sort_unstable();
-        self.state.markers.dedup();
         if adjust_selection && self.state.selection.is_some() {
             self.state.selection = Some(range.start..range.start + processed.len());
         }
@@ -226,16 +239,106 @@ impl Track {
         self.state.audio = silence();
         self.state.selection = None;
         self.state.markers.clear();
+        self.state.placed.clear();
+        self.state.removed.clear();
         self.state.fades = [0, 0];
         self.unfaded = None;
         self.checkpoint();
     }
-    pub fn detect(&mut self, sr: u32, threshold: f64) {
-        self.state.markers = dsp::detect_transients(&self.state.audio.guide(), sr, threshold);
-        self.state.markers.insert(0, 0);
-        self.state.markers.push(self.state.audio.len());
-        self.state.markers.sort_unstable();
-        self.state.markers.dedup();
+    /// Replaces the markers with detected ones, around the hand edits.
+    pub fn set_detected(&mut self, mut detected: Vec<usize>) {
+        let near = self.state.sample_rate as usize / 100;
+        detected.retain(|m| {
+            let close = |list: &[usize]| list.iter().any(|x| x.abs_diff(*m) < near);
+            !close(&self.state.placed) && !close(&self.state.removed)
+        });
+        detected.extend(&self.state.placed);
+        self.set_markers(detected);
+    }
+    /// Replaces all markers, hand edits included.
+    pub fn set_grid(&mut self, markers: Vec<usize>) {
+        self.state.placed.clear();
+        self.state.removed.clear();
+        self.set_markers(markers);
+    }
+    fn set_markers(&mut self, mut markers: Vec<usize>) {
+        let len = self.state.audio.len();
+        markers.retain(|&m| m < len);
+        markers.extend([0, len]);
+        markers.sort_unstable();
+        markers.dedup();
+        self.state.markers = markers;
+        self.checkpoint();
+    }
+    /// Markers that cut the sound into equal parts.
+    pub fn equal_parts(&self, parts: usize) -> Vec<usize> {
+        let len = self.state.audio.len();
+        (0..parts).map(|i| len * i / parts.max(1)).collect()
+    }
+    /// Markers every `beats` beats (a fraction for smaller notes) at a tempo.
+    pub fn at_tempo(&self, bpm: f64, beats: f64) -> Vec<usize> {
+        let step = 60.0 / bpm * beats * self.state.sample_rate as f64;
+        if !(step.is_finite() && step >= 1.0) {
+            return vec![];
+        }
+        let count = (self.state.audio.len() as f64 / step).ceil() as usize;
+        (0..count)
+            .map(|i| (i as f64 * step).round() as usize)
+            .collect()
+    }
+    pub fn add_marker(&mut self, position: usize) {
+        let at = self.snap(position, self.state.sample_rate);
+        let len = self.state.audio.len();
+        if at == 0 || at >= len || self.state.markers.contains(&at) {
+            return;
+        }
+        self.state.removed.retain(|&m| m != at);
+        self.state.placed.push(at);
+        let mut markers = self.state.markers.clone();
+        markers.push(at);
+        self.set_markers(markers);
+    }
+    /// Takes away a marker between two slices, which joins them.
+    pub fn remove_marker(&mut self, index: usize) {
+        if index == 0 || index + 1 >= self.state.markers.len() {
+            return;
+        }
+        let at = self.state.markers.remove(index);
+        self.forget(at);
+        self.checkpoint();
+    }
+    fn forget(&mut self, marker: usize) {
+        if self.state.placed.contains(&marker) {
+            self.state.placed.retain(|&m| m != marker);
+        } else {
+            self.state.removed.push(marker);
+        }
+    }
+    /// After a marker was dragged from `from`.
+    pub fn marker_moved(&mut self, index: usize, from: usize) {
+        let Some(&to) = self.state.markers.get(index) else {
+            return;
+        };
+        if to != from {
+            self.forget(from);
+            self.state.placed.push(to);
+            self.checkpoint();
+        }
+    }
+    /// Cuts the selected slice in half.
+    pub fn split_slice(&mut self) {
+        if let Some(i) = self.selected_slice() {
+            let (a, b) = (self.state.markers[i], self.state.markers[i + 1]);
+            self.add_marker(a + (b - a) / 2);
+            self.select_slice(i);
+        }
+    }
+    /// Joins the selected slice with the next one.
+    pub fn merge_slice(&mut self) {
+        if let Some(i) = self.selected_slice() {
+            self.remove_marker(i + 1);
+            self.select_slice(i);
+        }
     }
     pub fn select_slice(&mut self, index: usize) {
         if index + 1 < self.state.markers.len() {
