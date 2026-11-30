@@ -63,7 +63,7 @@ pub fn read_float(path: &Path) -> io::Result<Vec<f32>> {
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect())
 }
-/// Matches DataView.setInt16: truncation toward zero and asymmetric full-scale.
+/// 16-bit WAV. A 16-bit file that is loaded and exported unedited comes out the same.
 pub fn encode(samples: &[f32], sr: u32) -> Result<Vec<u8>, String> {
     let mut out = header(1, 16, samples.len() * 2, sr)?;
     for &sample in samples {
@@ -72,7 +72,7 @@ pub fn encode(samples: &[f32], sr: u32) -> Result<Vec<u8>, String> {
         } else {
             0.0
         };
-        let value = (x * if x < 0.0 { 32768.0 } else { 32767.0 }) as i16;
+        let value = (x * 32768.0).round().min(32767.0) as i16;
         out.extend_from_slice(&value.to_le_bytes());
     }
     Ok(out)

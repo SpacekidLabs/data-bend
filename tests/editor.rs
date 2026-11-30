@@ -145,7 +145,7 @@ fn fades_are_reversible_and_do_not_accumulate() {
     assert!(t.state.audio.iter().all(|&x| x == 1.0));
 }
 #[test]
-fn pcm16_export_matches_dataview_truncation() {
+fn pcm16_export_rounds_and_stays_in_range() {
     let out = wav::encode(&[-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0], 48000).unwrap();
     assert_eq!(&out[..4], b"RIFF");
     assert_eq!(&out[8..16], b"WAVEfmt ");
@@ -155,7 +155,7 @@ fn pcm16_export_matches_dataview_truncation() {
         .chunks_exact(2)
         .map(|b| i16::from_le_bytes(b.try_into().unwrap()))
         .collect();
-    assert_eq!(values, [-32768, -32768, -16384, 0, 16383, 32767, 32767]);
+    assert_eq!(values, [-32768, -32768, -16384, 0, 16384, 32767, 32767]);
 }
 #[test]
 fn validation_rejects_bad_inputs() {

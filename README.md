@@ -74,9 +74,9 @@ Only the named fixtures are rewritten, one file per processor. A new processor n
 
 ### Notes
 
-- DSP uses f64 arithmetic and f32 storage. Wavelet coefficients and PCM16 truncation on export are still the original's.
-- Randomized effects stay random; a seeded generator makes tests reproducible. Waveset Scramble uses a native shuffle instead of V8's implementation-dependent random sort.
-- The original automation selectors were never connected to the processor options, so they stay inactive here. Melter's feedback control is also inactive, as in the original.
+- DSP uses f64 arithmetic and f32 storage. Wavelet coefficients are the original's. Export rounds to 16 bit, so a 16-bit file that isn't edited comes out bit for bit.
+- Randomized effects stay random; a seeded generator makes tests reproducible.
+- The automation selectors and Melter's feedback control do nothing yet.
 
 ## DATABEND online (`web/`)
 

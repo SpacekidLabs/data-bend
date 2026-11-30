@@ -347,12 +347,7 @@ mod tests {
             assert_eq!(found, rate);
             let again = crate::wav::encode(&audio, rate).unwrap();
             let file = std::fs::read(&path).unwrap();
-            assert_eq!(again.len(), file.len());
-            // 16 bit in, 16 bit out: within one step of the file.
-            for (a, b) in again[44..].chunks(2).zip(file[44..].chunks(2)) {
-                let value = |x: &[u8]| i16::from_le_bytes([x[0], x[1]]) as i32;
-                assert!((value(a) - value(b)).abs() <= 1);
-            }
+            assert!(again == file, "{rate} Hz changed on the way through");
         }
         let path = dir.join("slow.wav");
         crate::wav::write(&path, &tone, 5512).unwrap();
