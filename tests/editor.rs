@@ -1,8 +1,4 @@
-use databend::{
-    dsp,
-    editor::{Editor, Track},
-    recovery, wav,
-};
+use databend::{dsp, editor::Track, recovery, wav};
 #[test]
 fn edits_preserve_unselected_audio_and_history() {
     let mut t = Track::new();
@@ -149,20 +145,6 @@ fn fades_are_reversible_and_do_not_accumulate() {
     assert!(t.state.audio.iter().all(|&x| x == 1.0));
 }
 #[test]
-fn recovery_round_trip_keeps_float_samples() {
-    let mut e = Editor::new(48000);
-    e.track
-        .load(vec![0.12345678, -0.000003, 0.7], "source.wav".into());
-    e.track.state.selection = Some(1..3);
-    e.track.zoom = [0.1, 0.9];
-    let json = serde_json::to_vec(&e).unwrap();
-    let mut restored: Editor = serde_json::from_slice(&json).unwrap();
-    restored.restore();
-    assert_eq!(e.track.state.audio, restored.track.state.audio);
-    assert_eq!(e.track.state.selection, restored.track.state.selection);
-    assert_eq!(restored.sample_rate, 48000);
-}
-#[test]
 fn pcm16_export_matches_dataview_truncation() {
     let out = wav::encode(&[-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0], 48000).unwrap();
     assert_eq!(&out[..4], b"RIFF");
@@ -253,5 +235,103 @@ fn an_unreadable_recovery_file_is_kept() {
         std::fs::read(dir.join("recovery-unreadable.json")).unwrap(),
         b"{\"tracks\": [tru"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+fn audio_files(dir: &std::path::Path) -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "wav"))
+        .map(|p| (p.clone(), p.metadata().unwrap().modified().unwrap()))
+        .collect()
+}
+#[test]
+fn recovery_stores_audio_once_and_only_when_it_changes() {
+    let dir = folder("store");
+    let mut l = recovery::load(&dir, 48000);
+    let e = &mut l.editor;
+    e.track
+        .load(vec![0.12345678; 48000 * 60], "source.wav".into());
+    e.track.state.audio = e
+        .track
+        .state
+        .audio
+        .iter()
+        .map(|x| x * 0.3)
+        .collect::<Vec<_>>()
+        .into();
+    l.store.save(e).unwrap();
+    let first = audio_files(&dir);
+    assert_eq!(first.len(), 1);
+    // One minute of mono at 48 kHz: 11.5 MB as float WAV, 33 MB before.
+    assert_eq!(first[0].0.metadata().unwrap().len(), 48000 * 60 * 4 + 44);
+    assert!(dir.join("recovery.json").metadata().unwrap().len() < 1000);
+
+    e.track.state.selection = Some(100..300);
+    e.track.state.markers = vec![0, 100, 48000];
+    e.track.zoom = [0.1, 0.9];
+    e.threshold = 0.3;
+    l.store.save(e).unwrap();
+    assert_eq!(audio_files(&dir), first, "a selection rewrote the audio");
+
+    let again = recovery::load(&dir, 44100);
+    assert!(again.note.is_none());
+    assert_eq!(again.editor.sample_rate, 48000);
+    assert_eq!(again.editor.threshold, 0.3);
+    assert_eq!(again.editor.track.name, "source.wav");
+    assert_eq!(again.editor.track.zoom, [0.1, 0.9]);
+    assert_eq!(again.editor.track.state.selection, Some(100..300));
+    assert_eq!(again.editor.track.state.markers, [0, 100, 48000]);
+    assert_eq!(again.editor.track.state.audio, e.track.state.audio);
+    let mut store = again.store;
+    store.save(&again.editor).unwrap();
+    assert_eq!(audio_files(&dir), first, "opening it rewrote the audio");
+
+    let mut edited = again.editor;
+    edited.track.replace(0..10, vec![0.5; 10], false);
+    store.save(&edited).unwrap();
+    let second = audio_files(&dir);
+    assert_eq!(second.len(), 1, "the old audio is still there");
+    assert_ne!(second[0].0, first[0].0);
+    edited.track.clear();
+    store.save(&edited).unwrap();
+    assert!(audio_files(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn an_old_recovery_file_moves_to_the_new_format() {
+    let dir = folder("move");
+    let old = include_bytes!("recovery-2.0.0.json");
+    std::fs::write(dir.join("recovery.json"), old).unwrap();
+    let mut first = recovery::load(&dir, 44100);
+    first.store.save(&first.editor).unwrap();
+    let second = recovery::load(&dir, 44100);
+    assert!(second.note.is_none());
+    assert_eq!(
+        second.editor.track.state.audio,
+        first.editor.track.state.audio
+    );
+    assert_eq!(second.editor.track.state.markers, [0, 100, 300, 500]);
+    assert_eq!(std::fs::read(dir.join("recovery-2.0.json")).unwrap(), old);
+    let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn a_crash_at_any_point_of_a_save_leaves_the_last_state_readable() {
+    let dir = folder("crash");
+    let mut l = recovery::load(&dir, 48000);
+    l.editor.track.load(vec![0.25; 1000], "a.wav".into());
+    l.store.save(&l.editor).unwrap();
+    // Audio written, recovery.json not yet: the next start still has the old state.
+    wav::write_float(&dir.join("audio-1.wav"), &[0.5; 10], 48000).unwrap();
+    std::fs::write(dir.join(".recovery.json.1.tmp"), b"half").unwrap();
+    let again = recovery::load(&dir, 48000);
+    assert_eq!(*again.editor.track.state.audio, vec![0.25; 1000]);
+    // The audio is gone: say so, and keep what is there.
+    for (path, _) in audio_files(&dir) {
+        std::fs::remove_file(path).unwrap();
+    }
+    let lost = recovery::load(&dir, 48000);
+    assert!(lost.note.unwrap().contains("recovery-unreadable.json"));
+    assert_eq!(lost.editor.track.name, "a.wav");
     let _ = std::fs::remove_dir_all(dir);
 }

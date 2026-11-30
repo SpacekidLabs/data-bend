@@ -2,15 +2,17 @@ use crate::{
     editor::{Editor, Track},
     wav,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub struct Loaded {
     pub editor: Editor,
+    pub store: Store,
     /// Something the user should know about what was recovered.
     pub note: Option<String>,
 }
@@ -39,9 +41,78 @@ struct OldState {
     fades: [usize; 2],
 }
 
+/// `recovery.json`: everything except the audio, which is in the float WAV it names.
+#[derive(Serialize, Deserialize)]
+struct Saved<E> {
+    audio: Option<String>,
+    editor: E,
+}
+/// Audio that is on disk, and the file it is in.
+type Written = (Arc<Vec<f32>>, String);
+/// Writes the recovery data, and the audio only when it changed.
+pub struct Store {
+    dir: PathBuf,
+    audio: Option<Written>,
+    state: Vec<u8>,
+}
+impl Store {
+    pub fn save(&mut self, editor: &Editor) -> Result<(), String> {
+        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let samples = &editor.track.state.audio;
+        let current = self.audio.as_ref().filter(|a| Arc::ptr_eq(&a.0, samples));
+        let audio = if samples.is_empty() {
+            None
+        } else if let Some(current) = current {
+            Some(current.clone())
+        } else {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            let file = format!("audio-{}.wav", now.as_nanos());
+            wav::write_float(&self.dir.join(&file), samples, editor.sample_rate)
+                .map_err(|e| e.to_string())?;
+            Some((samples.clone(), file))
+        };
+        let state = serde_json::to_vec(&Saved {
+            audio: audio.as_ref().map(|a| a.1.clone()),
+            editor,
+        })
+        .map_err(|e| e.to_string())?;
+        if state == self.state {
+            return Ok(());
+        }
+        wav::atomic_write(&self.dir.join("recovery.json"), &state).map_err(|e| e.to_string())?;
+        self.state = state;
+        // Only now is nothing pointing at the previous audio any more.
+        let old = std::mem::replace(&mut self.audio, audio);
+        let kept = self.audio.as_ref().map(|a| &a.1);
+        if let Some((_, file)) = old.filter(|old| Some(&old.1) != kept) {
+            let _ = fs::remove_file(self.dir.join(file));
+        }
+        Ok(())
+    }
+}
+fn open(saved: Saved<Editor>, dir: &Path) -> (Editor, Option<Written>, bool) {
+    let mut editor = saved.editor;
+    let Some(file) = saved.audio else {
+        return (editor, None, true);
+    };
+    // The name comes from a file; it must not lead out of the folder.
+    let Some(Ok(samples)) = Path::new(&file)
+        .file_name()
+        .map(|file| wav::read_float(&dir.join(file)))
+    else {
+        return (editor, None, false);
+    };
+    editor.track.state.audio = Arc::new(samples);
+    let audio = editor.track.state.audio.clone();
+    (editor, Some((audio, file)), true)
+}
 pub fn load(dir: &Path, default_rate: u32) -> Loaded {
     let path = dir.join("recovery.json");
     let mut note = None;
+    let mut audio = None;
+    let mut state = vec![];
     let editor = match fs::read(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
@@ -49,24 +120,42 @@ pub fn load(dir: &Path, default_rate: u32) -> Loaded {
             None
         }
         Ok(bytes) => {
-            if let Ok(old) = serde_json::from_slice::<Multitrack>(&bytes) {
+            if let Ok(saved) = serde_json::from_slice::<Saved<Editor>>(&bytes) {
+                let (editor, found, complete) = open(saved, dir);
+                audio = found;
+                if complete {
+                    state = bytes;
+                } else {
+                    note = Some(kept(&path, dir, "The recovered audio"));
+                }
+                Some(editor)
+            } else if let Ok(old) = serde_json::from_slice::<Multitrack>(&bytes) {
                 let (editor, message) = migrate(old, &path, dir);
                 note = message;
                 Some(editor)
-            } else if let Ok(editor) = serde_json::from_slice::<Editor>(&bytes) {
-                Some(editor)
             } else {
-                note = Some(match keep(&path, dir, "recovery-unreadable") {
-                    Ok(kept) => format!("Recovery data couldn't be read; kept as {}", name(&kept)),
-                    Err(e) => format!("Recovery data couldn't be read: {e}"),
-                });
+                note = Some(kept(&path, dir, "Recovery data"));
                 None
             }
         }
     };
     let mut editor = editor.unwrap_or_else(|| Editor::new(default_rate));
     editor.restore();
-    Loaded { editor, note }
+    Loaded {
+        editor,
+        store: Store {
+            dir: dir.into(),
+            audio,
+            state,
+        },
+        note,
+    }
+}
+fn kept(path: &Path, dir: &Path, what: &str) -> String {
+    match keep(path, dir, "recovery-unreadable") {
+        Ok(kept) => format!("{what} couldn't be read; kept as {}", name(&kept)),
+        Err(e) => format!("{what} couldn't be read: {e}"),
+    }
 }
 fn migrate(old: Multitrack, path: &Path, dir: &Path) -> (Editor, Option<String>) {
     // The old file stays, so nothing depends on this migration going right.

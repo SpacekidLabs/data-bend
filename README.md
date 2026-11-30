@@ -52,7 +52,7 @@ Every effect dialog has Audition. It loops the processed selection (or the activ
 
 A processed region is blended into its neighbours over 2 ms at each edge. Choose Hard Cuts in the logo's context menu to paste it as it is. Loops fade over the same time into what leads up to the loop start, during playback only.
 
-Recovery data is saved to `~/Library/Application Support/DATABEND/recovery.json`. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, selection, markers and folder are. A session from 2.0 with several tracks opens its active track; the others are written to `recovered-tracks/` as WAV, and the old file is kept as `recovery-2.0.json`.
+Recovery data is saved to `~/Library/Application Support/DATABEND/`: the state in `recovery.json` and the audio next to it as a 32-bit float WAV, written only when the audio changed. Set `DATABEND_DATA_DIR` to use a different folder, for example for a test session. Undo history holds up to 100 snapshots (about 512 MiB) and isn't kept between launches. The current audio, selection, markers and folder are. A session from 2.0 with several tracks opens its active track; the others are written to `recovered-tracks/` as WAV, and the old file is kept as `recovery-2.0.json`.
 
 ## Tests
 

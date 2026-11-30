@@ -148,6 +148,10 @@ enum Job {
     Saved(String),
     Markers(Vec<usize>),
 }
+struct Save {
+    editor: Editor,
+    last: bool,
+}
 type JobResult = (u64, Result<Job, String>);
 #[derive(Clone, Copy)]
 enum Drag {
@@ -228,8 +232,7 @@ pub struct Databend {
     playhead: usize,
     preview: bool,
     cache: Cache,
-    persistence: PathBuf,
-    save_sender: mpsc::Sender<Option<Editor>>,
+    save_sender: mpsc::Sender<Save>,
     save_thread: Option<std::thread::JoinHandle<()>>,
     persist_error: mpsc::Receiver<String>,
     dirty: bool,
@@ -243,26 +246,23 @@ impl Databend {
             Err(e) => (None, Some(e)),
         };
         let rate = audio.as_ref().map_or(44100, |a| a.rate);
-        let persistence = recovery_path();
-        let recovery::Loaded { editor, note } = recovery::load(&persistence, rate);
-        let (tx, rx) = mpsc::channel::<Option<Editor>>();
+        let recovery::Loaded {
+            editor,
+            mut store,
+            note,
+        } = recovery::load(&recovery_path(), rate);
+        let (tx, rx) = mpsc::channel::<Save>();
         let (errtx, persist_error) = mpsc::channel();
-        let dir = persistence.clone();
         let save_thread = std::thread::spawn(move || {
-            while let Ok(Some(mut state)) = rx.recv() {
-                while let Ok(next) = rx.try_recv() {
-                    match next {
-                        Some(s) => state = s,
-                        None => return,
-                    }
+            while let Ok(mut next) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() {
+                    next = newer;
                 }
-                let result = (|| {
-                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    let bytes = serde_json::to_vec(&state).map_err(|e| e.to_string())?;
-                    wav::atomic_write(&dir.join("recovery.json"), &bytes).map_err(|e| e.to_string())
-                })();
-                if let Err(e) = result {
+                if let Err(e) = store.save(&next.editor) {
                     let _ = errtx.send(e);
+                }
+                if next.last {
+                    return;
                 }
             }
         });
@@ -288,7 +288,6 @@ impl Databend {
             playhead: 0,
             preview: false,
             cache: Cache::default(),
-            persistence,
             save_sender: tx,
             save_thread: Some(save_thread),
             persist_error,
@@ -300,6 +299,11 @@ impl Databend {
             app.load(path, false, &cc.egui_ctx);
         }
         app
+    }
+    fn save(&mut self, last: bool) {
+        let mut editor = self.editor.clone();
+        editor.track.history.clear();
+        let _ = self.save_sender.send(Save { editor, last });
     }
     fn status(&mut self, s: impl Into<String>) {
         self.status = s.into();
@@ -1983,7 +1987,7 @@ impl eframe::App for Databend {
                 });
         }
         if self.dirty && self.last_save.elapsed() > Duration::from_secs(2) && !self.busy() {
-            let _ = self.save_sender.send(Some(self.editor.clone()));
+            self.save(false);
             self.last_save = Instant::now();
             self.dirty = false;
         }
@@ -1995,15 +1999,10 @@ impl eframe::App for Databend {
         }
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.stop(); // Flush the last edit synchronously, after queued recovery writes finish.
-        let _ = self.save_sender.send(None);
+        self.stop();
+        self.save(true);
         if let Some(thread) = self.save_thread.take() {
             let _ = thread.join();
-        }
-        if std::fs::create_dir_all(&self.persistence).is_ok()
-            && let Ok(bytes) = serde_json::to_vec(&self.editor)
-        {
-            let _ = wav::atomic_write(&self.persistence.join("recovery.json"), &bytes);
         }
     }
 }

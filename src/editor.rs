@@ -4,6 +4,8 @@ use std::{ops::Range, sync::Arc};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// Saved by `recovery`, next to the rest of the state.
+    #[serde(skip)]
     pub audio: Arc<Vec<f32>>,
     pub selection: Option<Range<usize>>,
     pub markers: Vec<usize>,

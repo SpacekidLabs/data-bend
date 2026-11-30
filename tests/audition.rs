@@ -59,6 +59,7 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
                 "{} changed the editor",
                 p.id
             );
+            assert!(Arc::ptr_eq(&editor.track.state.audio, &input));
             assert_eq!(editor.track.history_index, history);
             assert_eq!(
                 session.commit_request().render().unwrap(),
