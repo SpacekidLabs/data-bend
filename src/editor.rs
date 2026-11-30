@@ -1,12 +1,15 @@
-use crate::dsp;
+use crate::{dsp, sound::Sound};
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::Arc};
 
+fn silence() -> Arc<Sound> {
+    Arc::new(vec![].into())
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Snapshot {
     /// Saved by `recovery`, next to the rest of the state.
-    #[serde(skip)]
-    pub audio: Arc<Vec<f32>>,
+    #[serde(skip, default = "silence")]
+    pub audio: Arc<Sound>,
     pub selection: Option<Range<usize>>,
     pub markers: Vec<usize>,
     pub fades: [usize; 2],
@@ -29,12 +32,12 @@ pub struct Track {
     #[serde(skip)]
     pub history_index: usize,
     #[serde(skip)]
-    pub unfaded: Option<Arc<Vec<f32>>>,
+    pub unfaded: Option<Arc<Sound>>,
 }
 impl Track {
     pub fn new(sample_rate: u32) -> Self {
         let state = Snapshot {
-            audio: Arc::new(vec![]),
+            audio: silence(),
             selection: None,
             markers: vec![],
             fades: [0, 0],
@@ -65,17 +68,24 @@ impl Track {
         self.history.push(self.state.clone());
         self.history_index += 1; // Bound audio history memory, sharing unchanged snapshots.
         while self.history.len() > 100
-            || (self.history.len() > 2
-                && self
-                    .history
-                    .iter()
-                    .map(|s| s.audio.len() * 4)
-                    .sum::<usize>()
-                    > 512 * 1024 * 1024)
+            || (self.history.len() > 2 && self.history_bytes() > 512 * 1024 * 1024)
         {
             self.history.remove(0);
             self.history_index -= 1;
         }
+    }
+    /// Steps that only moved markers or the selection share their audio.
+    fn history_bytes(&self) -> usize {
+        let mut seen: Vec<*const Sound> = vec![];
+        let mut bytes = 0;
+        for step in &self.history {
+            let audio = Arc::as_ptr(&step.audio);
+            if !seen.contains(&audio) {
+                seen.push(audio);
+                bytes += step.audio.bytes();
+            }
+        }
+        bytes
     }
     pub fn undo(&mut self) {
         if self.history_index > 0 {
@@ -109,11 +119,11 @@ impl Track {
         step.slices = self.slices;
     }
     /// Replaces the sound. Undo brings back the previous one.
-    pub fn load(&mut self, audio: Vec<f32>, sample_rate: u32, name: String) {
+    pub fn load(&mut self, audio: impl Into<Sound>, sample_rate: u32, name: String) {
         self.keep_view();
         let loaded = self.history.iter().map(|s| s.loaded).max().unwrap_or(0) + 1;
         self.state = Snapshot {
-            audio: Arc::new(audio),
+            audio: Arc::new(audio.into()),
             selection: None,
             markers: vec![],
             fades: [0, 0],
@@ -127,12 +137,26 @@ impl Track {
         self.unfaded = None;
         self.checkpoint();
     }
-    pub fn replace(&mut self, range: Range<usize>, processed: Vec<f32>, adjust_selection: bool) {
-        let range = range.start.min(self.state.audio.len())..range.end.min(self.state.audio.len());
-        let mut next = Vec::with_capacity(self.state.audio.len() - range.len() + processed.len());
-        next.extend_from_slice(&self.state.audio[..range.start]);
-        next.extend_from_slice(&processed);
-        next.extend_from_slice(&self.state.audio[range.end..]);
+    pub fn replace(
+        &mut self,
+        range: Range<usize>,
+        processed: impl Into<Sound>,
+        adjust_selection: bool,
+    ) {
+        let processed: Sound = processed.into();
+        let source = &self.state.audio;
+        let range = range.start.min(source.len())..range.end.min(source.len());
+        let next = Sound::new(
+            source
+                .channels()
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let wet = processed.channel(i.min(processed.channels().len() - 1));
+                    [&c[..range.start], wet, &c[range.end..]].concat()
+                })
+                .collect(),
+        );
         let delta = processed.len() as isize - range.len() as isize;
         for marker in &mut self.state.markers {
             if *marker >= range.end {
@@ -160,32 +184,34 @@ impl Track {
     pub fn splice(
         &mut self,
         range: Range<usize>,
-        mut processed: Vec<f32>,
+        processed: impl Into<Sound>,
         adjust_selection: bool,
         fade: usize,
     ) {
+        let processed: Sound = processed.into();
         let source = &self.state.audio;
-        let n = fade.min(range.len() / 2).min(processed.len() / 2);
+        let len = processed.len();
+        let n = fade.min(range.len() / 2).min(len / 2);
         let weight = |i: usize| 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / n as f32).cos();
-        if range.start > 0 {
+        let mut channels = processed.channels().to_vec();
+        for (wet, dry) in channels.iter_mut().zip(source.channels()) {
             for i in 0..n {
-                let dry = source[range.start + i];
-                processed[i] = dry + (processed[i] - dry) * weight(i);
+                if range.start > 0 {
+                    let d = dry[range.start + i];
+                    wet[i] = d + (wet[i] - d) * weight(i);
+                }
+                if range.end < dry.len() {
+                    let d = dry[range.end - 1 - i];
+                    let w = &mut wet[len - 1 - i];
+                    *w = d + (*w - d) * weight(i);
+                }
             }
         }
-        if range.end < source.len() {
-            let len = processed.len();
-            for i in 0..n {
-                let dry = source[range.end - 1 - i];
-                let wet = processed[len - 1 - i];
-                processed[len - 1 - i] = dry + (wet - dry) * weight(i);
-            }
-        }
-        self.replace(range, processed, adjust_selection);
+        self.replace(range, Sound::new(channels), adjust_selection);
     }
     pub fn duplicate(&mut self) {
         let range = self.range();
-        let audio = self.state.audio[range.clone()].to_vec();
+        let audio = self.state.audio.slice(range.clone());
         self.replace(range.end..range.end, audio, false);
     }
     pub fn delete(&mut self) {
@@ -197,7 +223,7 @@ impl Track {
         self.history[self.history_index] = self.state.clone();
     }
     pub fn clear(&mut self) {
-        self.state.audio = Arc::new(vec![]);
+        self.state.audio = silence();
         self.state.selection = None;
         self.state.markers.clear();
         self.state.fades = [0, 0];
@@ -205,7 +231,7 @@ impl Track {
         self.checkpoint();
     }
     pub fn detect(&mut self, sr: u32, threshold: f64) {
-        self.state.markers = dsp::detect_transients(&self.state.audio, sr, threshold);
+        self.state.markers = dsp::detect_transients(&self.state.audio.guide(), sr, threshold);
         self.state.markers.insert(0, 0);
         self.state.markers.push(self.state.audio.len());
         self.state.markers.sort_unstable();
@@ -224,17 +250,21 @@ impl Track {
             .position(|w| start >= w[0] && start < w[1])
     }
     pub fn snap(&self, position: usize, sr: u32) -> usize {
-        let r = &self.state.audio;
-        if r.is_empty() {
+        let audio = &self.state.audio;
+        if audio.is_empty() {
             return 0;
         }
-        let position = position.min(r.len() - 1);
-        let crossing = |i: usize| (r[i] >= 0.0) != (r[i - 1] >= 0.0);
+        let position = position.min(audio.len() - 1);
+        let near = position.saturating_sub(450)..(position + 450).min(audio.len());
+        let guide = audio.slice(near.clone());
+        let r = guide.guide();
+        let r = |i: usize| r[i - near.start];
+        let crossing = |i: usize| (r(i) >= 0.0) != (r(i - 1) >= 0.0);
         for d in 0..400.min(sr as usize / 100) {
             if position > d && crossing(position - d) {
                 return position - d;
             }
-            if position + d > 0 && position + d < r.len() - 1 && crossing(position + d) {
+            if position + d > 0 && position + d < audio.len() - 1 && crossing(position + d) {
                 return position + d;
             }
         }
@@ -245,20 +275,22 @@ impl Track {
             return;
         };
         let orig = self.unfaded.get_or_insert_with(|| self.state.audio.clone());
-        let mut out = orig.as_ref().clone();
         let [fi, fo] = self.state.fades;
-        for i in 0..fi.min(range.len()) {
-            let t = i as f64 / fi as f64;
-            out[range.start + i] = (out[range.start + i] as f64
-                * (0.5 - 0.5 * (std::f64::consts::PI * t).cos()))
-                as f32;
+        let mut channels = orig.channels().to_vec();
+        for out in &mut channels {
+            for i in 0..fi.min(range.len()) {
+                let t = i as f64 / fi as f64;
+                out[range.start + i] = (out[range.start + i] as f64
+                    * (0.5 - 0.5 * (std::f64::consts::PI * t).cos()))
+                    as f32;
+            }
+            for i in (0..fo.min(range.len())).rev() {
+                let ix = range.end - fo.min(range.len()) + i;
+                let t = i as f64 / fo as f64;
+                out[ix] = (out[ix] as f64 * (0.5 + 0.5 * (std::f64::consts::PI * t).cos())) as f32;
+            }
         }
-        for i in (0..fo.min(range.len())).rev() {
-            let ix = range.end - fo.min(range.len()) + i;
-            let t = i as f64 / fo as f64;
-            out[ix] = (out[ix] as f64 * (0.5 + 0.5 * (std::f64::consts::PI * t).cos())) as f32;
-        }
-        self.state.audio = Arc::new(out);
+        self.state.audio = Arc::new(Sound::new(channels));
     }
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -269,6 +301,9 @@ pub struct Editor {
     /// Paste processed regions as they are, with no crossfade at their edges.
     #[serde(default)]
     pub hard_cuts: bool,
+    /// Process the channels of a stereo file independently.
+    #[serde(default)]
+    pub unlinked: bool,
 }
 impl Editor {
     pub fn new(sr: u32) -> Self {
@@ -277,6 +312,7 @@ impl Editor {
             threshold: 0.08,
             sample_folder: None,
             hard_cuts: false,
+            unlinked: false,
         }
     }
     /// The track's rate is that of the file in it.
@@ -299,7 +335,7 @@ impl Editor {
         }
         if t.state.audio.iter().any(|x| !x.is_finite()) {
             let finite = |x: &f32| if x.is_finite() { *x } else { 0.0 };
-            t.state.audio = Arc::new(t.state.audio.iter().map(finite).collect());
+            t.state.audio = Arc::new(t.state.audio.map(|c| c.iter().map(finite).collect()));
         }
         let len = t.state.audio.len();
         t.state.markers.retain(|&x| x <= len);

@@ -1,4 +1,4 @@
-use crate::dsp;
+use crate::{dsp, sound::Sound};
 use serde_json::Value;
 use std::{ops::Range, sync::Arc};
 
@@ -7,7 +7,7 @@ pub struct EffectSession {
     request: RenderRequest,
     enabled: bool,
     pending: Option<u64>,
-    rendered: Option<Arc<Vec<f32>>>,
+    rendered: Option<Arc<Sound>>,
 }
 
 #[derive(Clone)]
@@ -15,24 +15,29 @@ pub struct RenderRequest {
     pub revision: u64,
     id: String,
     params: Value,
-    source: Arc<Vec<f32>>,
+    source: Arc<Sound>,
     range: Range<usize>,
     sample_rate: u32,
     seed: u32,
+    linked: bool,
 }
 
 impl RenderRequest {
-    pub fn render(&self) -> Result<Arc<Vec<f32>>, String> {
-        let input = self
-            .source
-            .get(self.range.clone())
-            .ok_or("Invalid effect region")?;
-        if input.is_empty() {
+    pub fn render(&self) -> Result<Arc<Sound>, String> {
+        if self.range.end > self.source.len() || self.range.is_empty() {
             return Err("Select a non-empty audio region".into());
         }
-        let mut output = dsp::process(&self.id, input, self.sample_rate, &self.params, self.seed)?;
+        let input = self.source.slice(self.range.clone());
+        let mut output = dsp::process_sound(
+            &self.id,
+            &input,
+            self.sample_rate,
+            &self.params,
+            self.seed,
+            self.linked,
+        )?;
         if dsp::matches_level(&self.id) {
-            dsp::gain_match(input, &mut output, self.sample_rate);
+            output = dsp::level::match_sound(&input, output, self.sample_rate, self.linked);
         }
         Ok(Arc::new(output))
     }
@@ -42,10 +47,11 @@ impl EffectSession {
     pub fn new(
         id: String,
         params: Value,
-        source: Arc<Vec<f32>>,
+        source: Arc<Sound>,
         range: Range<usize>,
         sample_rate: u32,
         seed: u32,
+        linked: bool,
     ) -> Self {
         Self {
             request: RenderRequest {
@@ -56,6 +62,7 @@ impl EffectSession {
                 range,
                 sample_rate,
                 seed,
+                linked,
             },
             enabled: false,
             pending: None,
@@ -84,6 +91,15 @@ impl EffectSession {
         self.rendered = None;
         true
     }
+    pub fn set_linked(&mut self, linked: bool) -> bool {
+        if self.request.linked == linked {
+            return false;
+        }
+        self.request.linked = linked;
+        self.request.revision += 1;
+        self.rendered = None;
+        true
+    }
     pub fn next_preview(&mut self) -> Option<RenderRequest> {
         if !self.enabled || self.pending.is_some() || self.rendered.is_some() {
             return None;
@@ -95,8 +111,8 @@ impl EffectSession {
     pub fn finish(
         &mut self,
         revision: u64,
-        result: Result<Arc<Vec<f32>>, String>,
-    ) -> Option<Result<Arc<Vec<f32>>, String>> {
+        result: Result<Arc<Sound>, String>,
+    ) -> Option<Result<Arc<Sound>, String>> {
         if self.pending != Some(revision) {
             return None;
         }
@@ -125,7 +141,7 @@ impl EffectSession {
     pub fn commit_request(&self) -> RenderRequest {
         self.request.clone()
     }
-    pub fn cached(&self) -> Option<Arc<Vec<f32>>> {
+    pub fn cached(&self) -> Option<Arc<Sound>> {
         self.rendered.clone()
     }
 }

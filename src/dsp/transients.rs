@@ -88,17 +88,20 @@ pub fn detect_transients(buffer: &[f32], sr: u32, threshold: f64) -> Vec<usize> 
     }
     result
 }
-pub fn gate(r: &[f32], sr: u32, ratio: f64) -> Vec<f32> {
-    let mut env = vec![(1.0 - ratio) as f32; r.len()];
+/// Turns the audio down between the transients found in the guide.
+pub fn gate(sound: &Sound, sr: u32, ratio: f64) -> Sound {
+    let mut env = vec![(1.0 - ratio) as f32; sound.len()];
     let decay = 0.05 * sr as f64;
-    for t in detect_transients(r, sr, 0.05) {
-        for i in 0..(decay.ceil() as usize).min(r.len() - t) {
+    for t in detect_transients(&sound.guide(), sr, 0.05) {
+        for i in 0..(decay.ceil() as usize).min(sound.len() - t) {
             env[t + i] =
                 (env[t + i] as f64).max(1.0 - ratio + ratio * (1.0 - i as f64 / decay)) as f32;
         }
     }
-    r.iter()
-        .zip(env)
-        .map(|(&x, e)| (x as f64 * e as f64) as f32)
-        .collect()
+    sound.map(|c| {
+        c.iter()
+            .zip(&env)
+            .map(|(&x, &e)| (x as f64 * e as f64) as f32)
+            .collect()
+    })
 }

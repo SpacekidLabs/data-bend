@@ -33,8 +33,8 @@ fn interp(ws: &[f32], i: usize, len: usize) -> f64 {
     let f = pos - a as f64;
     sample(ws, a) + (sample(ws, a + 1) - sample(ws, a)) * f
 }
-pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
-    let ranges = ranges(r);
+pub fn process(id: &str, r: &[f32], guide: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
+    let ranges = ranges(guide);
     let ws: Vec<_> = ranges.iter().map(|range| &r[range.clone()]).collect();
     let mut out = vec![];
     match id {
@@ -115,9 +115,12 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
             }
         }
         "wsClip" => {
-            for w in ws {
-                if w.iter().map(|x| x.abs()).fold(0.0f32, f32::max) as f64 >= n(p, "threshold") {
-                    out.extend_from_slice(w);
+            for range in ranges {
+                let peak = guide[range.clone()]
+                    .iter()
+                    .fold(0.0f32, |m, x| m.max(x.abs()));
+                if peak as f64 >= n(p, "threshold") {
+                    out.extend_from_slice(&r[range]);
                 }
             }
         }

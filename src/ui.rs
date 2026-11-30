@@ -4,7 +4,9 @@ use crate::{
     catalog::{self, Processor},
     dsp,
     editor::Editor,
-    recovery, wav,
+    recovery,
+    sound::Sound,
+    wav,
     window_state::WindowState,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -109,15 +111,15 @@ struct Modal {
 enum Job {
     Audition {
         revision: u64,
-        result: Result<Arc<Vec<f32>>, String>,
+        result: Result<Arc<Sound>, String>,
     },
     Processed {
-        audio: Vec<f32>,
+        audio: Sound,
         range: std::ops::Range<usize>,
         adjust: bool,
     },
     Loaded {
-        audio: Vec<f32>,
+        audio: Sound,
         rate: u32,
         name: String,
         preview: bool,
@@ -143,32 +145,34 @@ enum Drag {
 }
 #[derive(Default)]
 struct Cache {
-    audio: Option<Arc<Vec<f32>>>,
-    buckets: Vec<(f32, f32, f64)>,
+    audio: Option<Arc<Sound>>,
+    buckets: Vec<Vec<(f32, f32, f64)>>,
 }
 impl Cache {
-    fn update(&mut self, a: &Arc<Vec<f32>>) {
+    fn update(&mut self, a: &Arc<Sound>) {
         if self.audio.as_ref().is_some_and(|old| Arc::ptr_eq(old, a)) {
             return;
         }
         self.audio = Some(a.clone());
-        self.buckets = a
-            .chunks(128)
-            .map(|c| {
-                c.iter().fold((1.0f32, -1.0f32, 0.0), |(lo, hi, sum), &v| {
-                    (lo.min(v), hi.max(v), sum + (v as f64).powi(2))
-                })
+        let bucket = |c: &[f32]| {
+            c.iter().fold((1.0f32, -1.0f32, 0.0), |(lo, hi, sum), &v| {
+                (lo.min(v), hi.max(v), sum + (v as f64).powi(2))
             })
+        };
+        self.buckets = a
+            .channels()
+            .iter()
+            .map(|c| c.chunks(128).map(bucket).collect())
             .collect();
     }
-    fn peaks(&self, a: &[f32], start: usize, end: usize) -> (f32, f32, f32) {
+    fn peaks(&self, channel: usize, a: &[f32], start: usize, end: usize) -> (f32, f32, f32) {
         let end = end.min(a.len());
         let start = start.min(end);
         let (mut lo, mut hi, mut sum) = (1.0f32, -1.0f32, 0.0f64);
         let mut i = start;
         while i < end {
             if i.is_multiple_of(128) && i + 128 <= end {
-                let (l, h, s) = self.buckets[i / 128];
+                let (l, h, s) = self.buckets[channel][i / 128];
                 lo = lo.min(l);
                 hi = hi.max(h);
                 sum += s;
@@ -360,7 +364,6 @@ impl Databend {
         audio.play(
             t.state.audio.clone(),
             sr,
-            1,
             start,
             r.end,
             if has_loop && !t.slices {
@@ -407,6 +410,7 @@ impl Databend {
             range.clone(),
             self.editor.sample_rate(),
             seed(),
+            !self.editor.unlinked,
         )
         .commit_request();
         self.task("Processing...", ctx, move || {
@@ -430,7 +434,7 @@ impl Databend {
         let input = self.editor.track.state.audio.clone();
         self.task("Pitch Shifting...", ctx, move || {
             Ok(Job::Processed {
-                audio: dsp::resample(&input[range.clone()], rate),
+                audio: input.slice(range.clone()).map(|c| dsp::resample(c, rate)),
                 range,
                 adjust: true,
             })
@@ -515,7 +519,7 @@ impl Databend {
                 for (i, w) in markers.windows(2).enumerate() {
                     wav::write(
                         &dir.join(format!("databend_slice_{:03}.wav", i + 1)),
-                        &t.state.audio[w[0]..w[1]],
+                        &t.state.audio.slice(w[0]..w[1]),
                         sr,
                     )?;
                 }
@@ -542,7 +546,7 @@ impl Databend {
                             Some(Ok(audio)) => {
                                 if let Some(a) = &self.audio {
                                     let len = audio.len();
-                                    a.play(audio, self.editor.sample_rate(), 1, 0, len, Some(0));
+                                    a.play(audio, self.editor.sample_rate(), 0, len, Some(0));
                                     self.preview = true;
                                     self.status("Auditioning effect");
                                 }
@@ -573,7 +577,7 @@ impl Databend {
                         if preview {
                             let len = audio.len();
                             if let Some(a) = &self.audio {
-                                a.play(Arc::new(audio), rate, 1, 0, len, None);
+                                a.play(Arc::new(audio), rate, 0, len, None);
                                 self.preview = true;
                             }
                             self.status(format!("Auditioning {name}"));
@@ -616,7 +620,7 @@ impl Databend {
         let sr = self.editor.sample_rate();
         let threshold = self.editor.threshold;
         self.task("Detecting transients...", ctx, move || {
-            let mut m = dsp::detect_transients(&audio, sr, threshold);
+            let mut m = dsp::detect_transients(&audio.guide(), sr, threshold);
             m.insert(0, 0);
             m.push(audio.len());
             m.sort_unstable();
@@ -700,6 +704,15 @@ impl Databend {
                         .on_hover_text("No crossfade at the edges of processed regions")
                         .changed()
                     {
+                        self.dirty = true;
+                    }
+                    let mut linked = !self.editor.unlinked;
+                    if ui
+                        .checkbox(&mut linked, "Link Channels")
+                        .on_hover_text("Same random seed and slice points left and right")
+                        .changed()
+                    {
+                        self.editor.unlinked = !linked;
                         self.dirty = true;
                     }
                     if button(ui, "Toggle Fullscreen").clicked() {
@@ -855,8 +868,12 @@ impl Databend {
             return;
         }
         let path = std::env::temp_dir().join(format!("databend_loop_{}.wav", seed()));
-        match wav::write(&path, &t.state.audio[range], self.editor.sample_rate())
-            .and_then(|_| native_drag(frame, &path))
+        match wav::write(
+            &path,
+            &t.state.audio.slice(range),
+            self.editor.sample_rate(),
+        )
+        .and_then(|_| native_drag(frame, &path))
         {
             Ok(()) => self.status("Dragging WAV to DAW"),
             Err(e) => self.status(e),
@@ -1062,6 +1079,7 @@ impl Databend {
                     range.clone(),
                     self.editor.sample_rate(),
                     seed(),
+                    !self.editor.unlinked,
                 ),
                 params: p.defaults(),
                 processor: p,
@@ -1169,6 +1187,21 @@ impl Databend {
                         ui.add_space(12.0);
                     }
                 });
+                if self.editor.track.state.audio.is_stereo() {
+                    let mut linked = !self.editor.unlinked;
+                    let changed = ui
+                        .checkbox(&mut linked, "Link Channels")
+                        .on_hover_text("Same random seed and slice points left and right")
+                        .changed();
+                    if changed {
+                        self.editor.unlinked = !linked;
+                        self.dirty = true;
+                        if modal.effect.set_linked(linked) {
+                            modal.preview_due = Instant::now();
+                        }
+                    }
+                    ui.add_space(6.0);
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.scope(|ui| {
@@ -1738,11 +1771,12 @@ impl Databend {
                         let input = self.editor.track.state.audio.clone();
                         let sr = self.editor.sample_rate();
                         self.task("Applying Transient Gate...", ctx, move || {
-                            if dsp::detect_transients(&input[range.clone()], sr, 0.05).is_empty() {
+                            let input = input.slice(range.clone());
+                            if dsp::detect_transients(&input.guide(), sr, 0.05).is_empty() {
                                 return Err("No transients detected in selection".into());
                             }
                             Ok(Job::Processed {
-                                audio: dsp::transient_gate(&input[range.clone()], sr, ratio),
+                                audio: dsp::transient_gate(&input, sr, ratio),
                                 range,
                                 adjust: false,
                             })
@@ -2056,10 +2090,36 @@ fn blended(color: Color32, alpha: f32) -> Color32 {
         (BG.b() as f32 * (1.0 - alpha) + color.b() as f32 * alpha) as u8,
     )
 }
+/// One lane per channel.
 fn draw_wave(
     p: &egui::Painter,
     rect: Rect,
-    a: &[f32],
+    sound: &Sound,
+    cache: &Cache,
+    zoom: [f64; 2],
+    color: Color32,
+) {
+    let lanes = sound.channels().len();
+    let height = rect.height() / lanes as f32;
+    for channel in 0..lanes {
+        let lane = Rect::from_min_size(
+            rect.min + Vec2::new(0.0, height * channel as f32),
+            Vec2::new(rect.width(), height),
+        );
+        draw_channel(
+            p,
+            lane,
+            (sound.channel(channel), channel),
+            cache,
+            zoom,
+            color,
+        );
+    }
+}
+fn draw_channel(
+    p: &egui::Painter,
+    rect: Rect,
+    (a, channel): (&[f32], usize),
     cache: &Cache,
     zoom: [f64; 2],
     color: Color32,
@@ -2093,7 +2153,7 @@ fn draw_wave(
         .map(|x| {
             let i = (start + x as f64 / rect.width() as f64 * len).floor() as usize;
             let e = (start + (x + 1) as f64 / rect.width() as f64 * len).ceil() as usize;
-            cache.peaks(a, i, e)
+            cache.peaks(channel, a, i, e)
         })
         .collect();
     for layer in 0..3 {
@@ -2158,10 +2218,13 @@ fn draw_fade(p: &egui::Painter, r: Rect, start: f32, end: f32, input: bool) {
         Stroke::new(1.0, AMBER.gamma_multiply(0.6)),
     ));
 }
-fn draw_spectrum(p: &egui::Painter, r: Rect, a: &[f32], at: usize) {
+fn draw_spectrum(p: &egui::Painter, r: Rect, sound: &Sound, at: usize) {
     use rustfft::{FftPlanner, num_complex::Complex};
+    let at = at.min(sound.len());
+    let part = sound.slice(at..(at + 512).min(sound.len()));
+    let guide = part.guide();
     let mut data: Vec<_> = (0..512)
-        .map(|i| Complex::new(a.get(at + i).copied().unwrap_or(0.0), 0.0))
+        .map(|i| Complex::new(guide.get(i).copied().unwrap_or(0.0), 0.0))
         .collect();
     FftPlanner::new().plan_fft_forward(512).process(&mut data);
     let width = r.width() / 256.0;

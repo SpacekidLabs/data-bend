@@ -1,4 +1,4 @@
-use crate::dsp::rate;
+use crate::{dsp::rate, sound::Sound};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{
     path::Path,
@@ -22,7 +22,7 @@ pub fn is_audio(path: &Path) -> bool {
 }
 
 /// Decodes a file at its own sample rate. Only rates the processors can't work at are converted.
-pub fn decode(path: &Path) -> Result<(Vec<f32>, u32), String> {
+pub fn decode(path: &Path) -> Result<(Sound, u32), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|x| x.to_str()) {
@@ -46,7 +46,7 @@ pub fn decode(path: &Path) -> Result<(Vec<f32>, u32), String> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| e.to_string())?;
     let mut source_rate = track.codec_params.sample_rate.unwrap_or(0);
-    let mut out = vec![];
+    let mut out: Vec<Vec<f32>> = vec![];
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
@@ -61,33 +61,33 @@ pub fn decode(path: &Path) -> Result<(Vec<f32>, u32), String> {
         let channels = decoded.spec().channels.count();
         let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
         samples.copy_interleaved_ref(decoded);
-        for frame in samples.samples().chunks(channels) {
-            let v = if channels == 1 {
-                frame[0]
-            } else {
-                ((frame[0] as f64 + frame[1] as f64) * 0.5) as f32
-            };
-            if !v.is_finite() {
-                return Err("Audio contains non-finite samples".into());
-            }
-            out.push(v);
+        if out.is_empty() {
+            out = vec![vec![]; channels.clamp(1, 2)];
         }
-        if out.len() > source_rate as usize * 60 * 60 * 2 {
+        for frame in samples.samples().chunks(channels) {
+            for (c, &v) in out.iter_mut().zip(frame) {
+                if !v.is_finite() {
+                    return Err("Audio contains non-finite samples".into());
+                }
+                c.push(v);
+            }
+        }
+        if out[0].len() > source_rate as usize * 60 * 60 * 2 {
             return Err("Audio exceeds two hours".into());
         }
     }
-    if out.is_empty() {
+    let sound = Sound::new(out);
+    if sound.is_empty() {
         return Err("File contains no audio samples".into());
     }
     if source_rate == 0 {
         return Err("File has no sample rate".into());
     }
     let rate = rate::editing_rate(source_rate);
-    Ok((rate::convert(&out, source_rate, rate), rate))
+    Ok((sound.map(|c| rate::convert(c, source_rate, rate)), rate))
 }
 struct Playback {
-    samples: Arc<Vec<f32>>,
-    channels: usize,
+    samples: Arc<Sound>,
     position: usize,
     end: usize,
     loop_start: Option<usize>,
@@ -98,7 +98,7 @@ impl Playback {
     /// The sample at `frame`. Just before the loop seam it fades into what leads up to
     /// the loop start, so the jump back is continuous and the loop start keeps its attack.
     fn at(&self, frame: usize, ch: usize) -> f64 {
-        let sample = |f: usize| self.samples[f * self.channels + ch] as f64;
+        let sample = |f: usize| self.samples.channel(ch)[f] as f64;
         let x = sample(frame);
         let Some(start) = self.loop_start else {
             return x;
@@ -131,7 +131,7 @@ impl Playback {
             let active = on.load(Ordering::Relaxed) && self.position < self.end;
             for ch in 0..channels {
                 let val = if active {
-                    let source_ch = if self.channels == 1 { 0 } else { ch.min(1) };
+                    let source_ch = ch.min(self.samples.channels().len() - 1);
                     let a = self.at(self.position, source_ch);
                     let next = if self.position + 1 < self.end {
                         self.position + 1
@@ -172,8 +172,7 @@ impl Audio {
         let config: cpal::StreamConfig = supported.clone().into();
         let channels = config.channels as usize;
         let playback = Arc::new(Mutex::new(Playback {
-            samples: Arc::new(vec![]),
-            channels: 1,
+            samples: Arc::new(vec![].into()),
             position: 0,
             end: 0,
             loop_start: None,
@@ -249,20 +248,17 @@ impl Audio {
     }
     pub fn play(
         &self,
-        samples: Arc<Vec<f32>>,
+        samples: Arc<Sound>,
         sr: u32,
-        channels: usize,
         start: usize,
         end: usize,
         loop_start: Option<usize>,
     ) {
         self.stop();
-        let frames = samples.len() / channels;
-        let end = end.min(frames);
+        let end = end.min(samples.len());
         let start = start.min(end);
         let next = Playback {
             samples,
-            channels,
             position: start,
             end,
             loop_start: loop_start.filter(|&x| x < end),
@@ -325,7 +321,7 @@ mod tests {
             let (audio, rate) = decode(&path).unwrap();
             assert_eq!(rate, 48000);
             assert_eq!(audio.len(), 2000, "{file}");
-            for (x, v) in audio.iter().zip(&values) {
+            for (x, v) in audio.channel(0).iter().zip(&values) {
                 assert!((x - *v as f32 / full as f32).abs() < 1e-6, "{file}");
             }
         }
@@ -342,7 +338,7 @@ mod tests {
             .collect();
         for rate in [8000, 11025, 44100, 48000, 96000, 192000] {
             let path = dir.join(format!("{rate}.wav"));
-            crate::wav::write(&path, &tone, rate).unwrap();
+            crate::wav::write(&path, &tone.clone().into(), rate).unwrap();
             let (audio, found) = decode(&path).unwrap();
             assert_eq!(found, rate);
             let again = crate::wav::encode(&audio, rate).unwrap();
@@ -350,15 +346,42 @@ mod tests {
             assert!(again == file, "{rate} Hz changed on the way through");
         }
         let path = dir.join("slow.wav");
-        crate::wav::write(&path, &tone, 5512).unwrap();
+        crate::wav::write(&path, &tone.clone().into(), 5512).unwrap();
         assert_eq!(decode(&path).unwrap().1, 11024);
         let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn stereo_files_load_and_export_in_stereo() {
+        let dir = std::env::temp_dir().join(format!("databend-stereo-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let channel = |f: f32| (0..5000).map(|i| 0.5 * (i as f32 * f).sin()).collect();
+        let path = dir.join("stereo.wav");
+        let sound = Sound::new(vec![channel(0.01), channel(0.033)]);
+        crate::wav::write(&path, &sound, 44100).unwrap();
+        let (loaded, _) = decode(&path).unwrap();
+        assert!(loaded.is_stereo());
+        for (a, b) in loaded.iter().zip(sound.iter()) {
+            assert!((a - b).abs() < 1.0 / 32768.0);
+        }
+        let again = crate::wav::encode(&loaded, 44100).unwrap();
+        assert!(again == std::fs::read(&path).unwrap());
+        crate::wav::write(&path, &Sound::from(sound.channel(0).to_vec()), 44100).unwrap();
+        assert!(!decode(&path).unwrap().0.is_stereo());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn stereo_plays_left_and_right() {
+        let mut p = playback(vec![], 48000);
+        p.samples = Arc::new(Sound::new(vec![vec![0.1, 0.2], vec![-0.1, -0.2]]));
+        p.end = 2;
+        p.loop_start = None;
+        let out = render(&mut p, 2, 48000, &AtomicBool::new(true));
+        assert_eq!(out, [0.1, -0.1, 0.2, -0.2]);
     }
     fn playback(samples: Vec<f32>, source_rate: u32) -> Playback {
         let end = samples.len();
         Playback {
-            samples: Arc::new(samples),
-            channels: 1,
+            samples: Arc::new(samples.into()),
             position: 0,
             end,
             loop_start: Some(0),

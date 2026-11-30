@@ -5,17 +5,17 @@ fn edits_preserve_unselected_audio_and_history() {
     t.load(vec![0., 0.1, 0.2, 0.3, 0.4, 0.5], 48000, "clip".into());
     t.state.selection = Some(2..4);
     t.replace(2..4, vec![-0.2, -0.3], false);
-    assert_eq!(&*t.state.audio, &[0., 0.1, -0.2, -0.3, 0.4, 0.5]);
+    assert_eq!(t.state.audio.channel(0), &[0., 0.1, -0.2, -0.3, 0.4, 0.5]);
     t.undo();
-    assert_eq!(&*t.state.audio, &[0., 0.1, 0.2, 0.3, 0.4, 0.5]);
+    assert_eq!(t.state.audio.channel(0), &[0., 0.1, 0.2, 0.3, 0.4, 0.5]);
     t.redo();
-    assert_eq!(&t.state.audio[2..4], &[-0.2, -0.3]);
+    assert_eq!(&t.state.audio.channel(0)[2..4], &[-0.2, -0.3]);
     t.undo();
     t.replace(0..1, vec![0.8], false);
     let index = t.history_index;
     t.redo();
     assert_eq!(index, t.history_index);
-    assert_eq!(t.state.audio[0], 0.8);
+    assert_eq!(t.state.audio.channel(0)[0], 0.8);
 }
 #[test]
 fn length_changes_keep_markers_in_bounds() {
@@ -44,16 +44,19 @@ fn short_selections_are_used_as_they_are() {
 
         t.delete();
         assert_eq!(t.state.audio.len(), audio.len() - len);
-        assert_eq!(t.state.audio[..1000], audio[..1000]);
-        assert_eq!(t.state.audio[1000..], audio[1000 + len..]);
+        assert_eq!(t.state.audio.channel(0)[..1000], audio[..1000]);
+        assert_eq!(t.state.audio.channel(0)[1000..], audio[1000 + len..]);
         assert_eq!(t.state.selection, None);
         t.undo();
-        assert_eq!(*t.state.audio, audio);
+        assert_eq!(t.state.audio.channel(0), audio);
 
         t.state.selection = Some(selected.clone());
         t.duplicate();
         assert_eq!(t.state.audio.len(), audio.len() + len);
-        assert_eq!(t.state.audio[1000 + len..1000 + 2 * len], audio[selected]);
+        assert_eq!(
+            t.state.audio.channel(0)[1000 + len..1000 + 2 * len],
+            audio[selected]
+        );
     }
 }
 #[test]
@@ -81,13 +84,16 @@ fn processed_regions_meet_their_neighbours_without_a_jump() {
         t.splice(range.clone(), processed.clone(), false, 96);
         let seams = [range.start, range.start + processed.len()];
         for seam in seams {
-            let around = &t.state.audio[seam - 150..seam + 150];
+            let around = &t.state.audio.channel(0)[seam - 150..seam + 150];
             assert!(step(around) < 0.0611 * 1.4, "{}", step(around));
         }
         // Nothing outside the region changes.
-        assert_eq!(t.state.audio[..range.start], audio[..range.start]);
         assert_eq!(
-            t.state.audio[range.start + processed.len()..],
+            t.state.audio.channel(0)[..range.start],
+            audio[..range.start]
+        );
+        assert_eq!(
+            t.state.audio.channel(0)[range.start + processed.len()..],
             audio[range.end..]
         );
     }
@@ -95,7 +101,7 @@ fn processed_regions_meet_their_neighbours_without_a_jump() {
     let mut hard = Track::new(44100);
     hard.load(audio.clone(), 48000, "clip".into());
     hard.splice(range.clone(), reversed.clone(), false, 0);
-    assert_eq!(hard.state.audio[range.clone()], reversed);
+    assert_eq!(hard.state.audio.channel(0)[range.clone()], reversed);
     // At the ends of the file there is nothing to blend into.
     let mut whole = Track::new(44100);
     whole.load(audio.clone(), 48000, "clip".into());
@@ -125,7 +131,7 @@ fn processors_handle_short_audible_selections() {
     }
     for len in [1, 2, 48, 720, 960] {
         dsp::detect_transients(&audio[..len], 48000, 0.05);
-        dsp::transient_gate(&audio[..len], 48000, 0.5);
+        dsp::transient_gate(&audio[..len].to_vec().into(), 48000, 0.5);
     }
 }
 #[test]
@@ -138,15 +144,15 @@ fn fades_are_reversible_and_do_not_accumulate() {
     let first = t.state.audio.clone();
     t.preview_fades();
     assert_eq!(first, t.state.audio);
-    assert_eq!(t.state.audio[0], 1.0);
-    assert_eq!(t.state.audio[10], 0.0);
+    assert_eq!(t.state.audio.channel(0)[0], 1.0);
+    assert_eq!(t.state.audio.channel(0)[10], 0.0);
     t.checkpoint();
     t.undo();
     assert!(t.state.audio.iter().all(|&x| x == 1.0));
 }
 #[test]
 fn pcm16_export_rounds_and_stays_in_range() {
-    let out = wav::encode(&[-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0], 48000).unwrap();
+    let out = wav::encode(&vec![-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0].into(), 48000).unwrap();
     assert_eq!(&out[..4], b"RIFF");
     assert_eq!(&out[8..16], b"WAVEfmt ");
     assert_eq!(u32::from_le_bytes(out[24..28].try_into().unwrap()), 48000);
@@ -210,7 +216,7 @@ fn a_multitrack_session_from_2_0_opens_without_losing_audio() {
         assert_eq!(e.sample_rate(), 48000);
         assert_eq!(e.threshold, 0.2);
         assert_eq!(e.track.state.name, "Loop / 120.wav");
-        assert_eq!(*e.track.state.audio, saved(1));
+        assert_eq!(e.track.state.audio.channel(0), saved(1));
         assert_eq!(e.track.state.selection, Some(100..300));
         assert_eq!(e.track.state.markers, [0, 100, 300, 500]);
         assert!(e.track.slices);
@@ -219,7 +225,11 @@ fn a_multitrack_session_from_2_0_opens_without_losing_audio() {
         assert_eq!(std::fs::read_dir(&others).unwrap().count(), 2);
         for (name, samples) in [("kick.wav", saved(0)), ("kick 2.wav", saved(3))] {
             let bytes = std::fs::read(others.join(name)).unwrap();
-            assert_eq!(bytes, wav::encode_float(&samples, 48000).unwrap(), "{name}");
+            assert_eq!(
+                bytes,
+                wav::encode_float(&samples.into(), 48000).unwrap(),
+                "{name}"
+            );
         }
         assert_eq!(std::fs::read(dir.join("recovery-2.0.json")).unwrap(), old);
     }
@@ -250,16 +260,10 @@ fn recovery_stores_audio_once_and_only_when_it_changes() {
     let dir = folder("store");
     let mut l = recovery::load(&dir, 48000);
     let e = &mut l.editor;
-    e.track
-        .load(vec![0.12345678; 48000 * 60], 48000, "source.wav".into());
-    e.track.state.audio = e
-        .track
-        .state
-        .audio
-        .iter()
-        .map(|x| x * 0.3)
-        .collect::<Vec<_>>()
-        .into();
+    let minute = (0..48000 * 60)
+        .map(|i| i as f32 * 0.12345678 % 1.0)
+        .collect::<Vec<_>>();
+    e.track.load(minute, 48000, "source.wav".into());
     l.store.save(e).unwrap();
     let first = audio_files(&dir);
     assert_eq!(first.len(), 1);
@@ -322,10 +326,10 @@ fn a_crash_at_any_point_of_a_save_leaves_the_last_state_readable() {
     l.editor.track.load(vec![0.25; 1000], 48000, "a.wav".into());
     l.store.save(&l.editor).unwrap();
     // Audio written, recovery.json not yet: the next start still has the old state.
-    wav::write_float(&dir.join("audio-1.wav"), &[0.5; 10], 48000).unwrap();
+    wav::write_float(&dir.join("audio-1.wav"), &vec![0.5; 10].into(), 48000).unwrap();
     std::fs::write(dir.join(".recovery.json.1.tmp"), b"half").unwrap();
     let again = recovery::load(&dir, 48000);
-    assert_eq!(*again.editor.track.state.audio, vec![0.25; 1000]);
+    assert_eq!(again.editor.track.state.audio.channel(0), vec![0.25; 1000]);
     // The audio is gone: say so, and keep what is there.
     for (path, _) in audio_files(&dir) {
         std::fs::remove_file(path).unwrap();
@@ -351,12 +355,12 @@ fn undo_after_loading_brings_back_audio_name_and_markers() {
     assert_eq!(t.state.name, "first.wav");
     assert_eq!(t.state.sample_rate, 48000);
     assert_eq!(t.state.audio.len(), 1000);
-    assert_eq!(t.state.audio[0], 0.9);
+    assert_eq!(t.state.audio.channel(0)[0], 0.9);
     assert_eq!(t.state.markers, [0, 400, 1000]);
     assert!(t.slices);
     // Earlier edits can still be undone, without leaving the slice view.
     t.undo();
-    assert_eq!(t.state.audio[0], 0.1);
+    assert_eq!(t.state.audio.channel(0)[0], 0.1);
     assert!(t.slices);
     t.redo();
     t.redo();

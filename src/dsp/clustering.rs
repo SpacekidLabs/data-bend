@@ -14,15 +14,21 @@ fn nearest(x: &[f64], centers: &[Vec<f64>]) -> usize {
     }
     best
 }
-pub fn process(r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Result<Vec<f32>, String> {
+pub fn process(
+    r: &[f32],
+    guide: &[f32],
+    sr: f64,
+    p: &Value,
+    rng: &mut Random,
+) -> Result<Vec<f32>, String> {
     let mut segments = vec![];
     let mut features = vec![];
     if s(p, "segmentation") == "WAVESET" {
         let mut last = 0;
-        for i in 0..r.len().saturating_sub(1) {
-            if r[i] <= 0.0 && r[i + 1] > 0.0 {
+        for i in 0..guide.len().saturating_sub(1) {
+            if guide[i] <= 0.0 && guide[i + 1] > 0.0 {
                 let end = i + 1;
-                let rms = (r[last..end]
+                let rms = (guide[last..end]
                     .iter()
                     .map(|&x| (x as f64).powi(2))
                     .sum::<f64>()
@@ -34,8 +40,8 @@ pub fn process(r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Result<Vec<f3
             }
         }
     } else {
-        for start in (0..r.len().saturating_sub(1024)).step_by(1024) {
-            let slice = &r[start..start + 1024];
+        for start in (0..guide.len().saturating_sub(1024)).step_by(1024) {
+            let slice = &guide[start..start + 1024];
             segments.push(start..start + 1024);
             if s(p, "segmentation") == "FFT" {
                 let bins = (0..8)

@@ -1,18 +1,22 @@
-use databend::{audition::EffectSession, dsp};
+use databend::{audition::EffectSession, dsp, sound::Sound};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-fn sine(amp: f32) -> Arc<Vec<f32>> {
-    Arc::new(
-        (0..5 * 48000)
-            .map(|i| amp * (i as f32 * 0.0576).sin())
-            .collect(),
-    )
+fn sine(amp: f32) -> Arc<Sound> {
+    let mono: Vec<f32> = (0..5 * 48000)
+        .map(|i| amp * (i as f32 * 0.0576).sin())
+        .collect();
+    Arc::new(mono.into())
 }
-fn render(id: &str, params: Value, input: &Arc<Vec<f32>>) -> Vec<f32> {
+fn render(id: &str, params: Value, input: &Arc<Sound>) -> Vec<f32> {
     let range = 0..input.len();
-    let session = EffectSession::new(id.into(), params, input.clone(), range, 48000, 7);
-    (*session.commit_request().render().unwrap()).clone()
+    let session = EffectSession::new(id.into(), params, input.clone(), range, 48000, 7, true);
+    session
+        .commit_request()
+        .render()
+        .unwrap()
+        .channel(0)
+        .to_vec()
 }
 fn peak(x: &[f32]) -> f32 {
     x.iter().fold(0.0, |m, v| m.max(v.abs()))
@@ -24,7 +28,11 @@ fn fades_mute_and_gate_never_raise_the_peak() {
         let input = sine(amp);
         for id in ["fadeIn", "fadeOut", "mute", "gate"] {
             let out = render(id, json!({}), &input);
-            assert!(peak(&out) <= peak(&input), "{id} at {amp}: {}", peak(&out));
+            assert!(
+                peak(&out) <= peak(input.channel(0)),
+                "{id} at {amp}: {}",
+                peak(&out)
+            );
         }
     }
 }
@@ -85,7 +93,7 @@ fn audition_and_commit_still_match() {
             .iter()
             .find(|p| p.id == id)
             .map_or(json!({}), |p| p.defaults());
-        let mut s = EffectSession::new(id.into(), params, input.clone(), 0..9000, 48000, 7);
+        let mut s = EffectSession::new(id.into(), params, input.clone(), 0..9000, 48000, 7, true);
         s.start();
         let r = s.next_preview().unwrap();
         let preview = s.finish(r.revision, r.render()).unwrap().unwrap();

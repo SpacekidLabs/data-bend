@@ -1,13 +1,12 @@
-use databend::{audition::EffectSession, catalog, dsp, editor::Editor};
+use databend::{audition::EffectSession, catalog, dsp, editor::Editor, sound::Sound};
 use serde_json::json;
 use std::sync::Arc;
 
-fn source() -> Arc<Vec<f32>> {
-    Arc::new(
-        (0..16384)
-            .map(|i| ((i as f64 * 0.043).sin() * 0.75 + (i as f64 * 0.119).sin() * 0.12) as f32)
-            .collect(),
-    )
+fn source() -> Arc<Sound> {
+    let mono: Vec<f32> = (0..16384)
+        .map(|i| ((i as f64 * 0.043).sin() * 0.75 + (i as f64 * 0.119).sin() * 0.12) as f32)
+        .collect();
+    Arc::new(mono.into())
 }
 
 #[test]
@@ -34,6 +33,7 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
                 range.clone(),
                 sr,
                 713,
+                true,
             );
             session.start();
             let request = session.next_preview().expect(&p.id);
@@ -48,11 +48,11 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
             assert!(!preview.is_empty(), "{}", p.id);
             assert!(preview.iter().all(|x| x.is_finite()), "{}", p.id);
             let mut expected =
-                dsp::process(&p.id, &input[range.clone()], sr, &params, 713).unwrap();
+                dsp::process(&p.id, &input.channel(0)[range.clone()], sr, &params, 713).unwrap();
             if dsp::matches_level(&p.id) {
-                dsp::gain_match(&input[range.clone()], &mut expected, sr);
+                dsp::gain_match(&input.channel(0)[range.clone()], &mut expected, sr);
             }
-            assert_eq!(*preview, expected, "{} audition processing", p.id);
+            assert_eq!(*preview, expected.into(), "{} audition processing", p.id);
             assert_eq!(
                 serde_json::to_vec(&editor).unwrap(),
                 before,
@@ -72,16 +72,16 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
                 .track
                 .replace(range.clone(), (*preview).clone(), false);
             assert_eq!(
-                &editor.track.state.audio[..range.start],
-                &input[..range.start]
+                &editor.track.state.audio.channel(0)[..range.start],
+                &input.channel(0)[..range.start]
             );
             assert_eq!(
-                &editor.track.state.audio[range.start..range.start + preview.len()],
-                preview.as_slice()
+                &editor.track.state.audio.channel(0)[range.start..range.start + preview.len()],
+                preview.channel(0)
             );
             assert_eq!(
-                &editor.track.state.audio[range.start + preview.len()..],
-                &input[range.end..]
+                &editor.track.state.audio.channel(0)[range.start + preview.len()..],
+                &input.channel(0)[range.end..]
             );
             editor.track.undo();
             assert_eq!(editor.track.state.audio, input, "{} undo", p.id);
@@ -93,7 +93,15 @@ fn every_effect_previews_the_selected_region_without_editing_and_commits_identic
 fn all_numeric_and_select_controls_invalidate_and_refresh_preview() {
     for p in catalog::processors() {
         let mut params = p.defaults();
-        let mut s = EffectSession::new(p.id.clone(), params.clone(), source(), 0..16384, 44100, 44);
+        let mut s = EffectSession::new(
+            p.id.clone(),
+            params.clone(),
+            source(),
+            0..16384,
+            44100,
+            44,
+            true,
+        );
         s.start();
         let mut previous = s.next_preview().unwrap();
         for (key, control) in &p.controls {
@@ -130,6 +138,7 @@ fn rapid_edits_only_play_the_latest_result() {
         0..16384,
         44100,
         3,
+        true,
     );
     s.start();
     let old = s.next_preview().unwrap();
@@ -145,7 +154,15 @@ fn rapid_edits_only_play_the_latest_result() {
 
 #[test]
 fn stop_during_render_prevents_restart_and_allows_a_new_audition() {
-    let mut s = EffectSession::new("reverse".into(), json!({}), source(), 0..16384, 44100, 3);
+    let mut s = EffectSession::new(
+        "reverse".into(),
+        json!({}),
+        source(),
+        0..16384,
+        44100,
+        3,
+        true,
+    );
     s.start();
     let old = s.next_preview().unwrap();
     s.stop();
@@ -164,10 +181,11 @@ fn current_error_resets_audition_and_empty_regions_are_reported() {
     let mut s = EffectSession::new(
         "reverse".into(),
         json!({}),
-        Arc::new(vec![]),
+        Arc::new(vec![].into()),
         0..0,
         44100,
         3,
+        true,
     );
     s.start();
     let request = s.next_preview().unwrap();
@@ -186,10 +204,11 @@ fn settings_that_remove_all_audio_report_silence_without_restarting() {
     let mut session = EffectSession::new(
         "wsClip".into(),
         json!({"threshold":0.9}),
-        Arc::new(vec![0.1, -0.1, 0.1, -0.1]),
+        Arc::new(vec![0.1, -0.1, 0.1, -0.1].into()),
         0..4,
         44100,
         3,
+        true,
     );
     session.start();
     let request = session.next_preview().unwrap();

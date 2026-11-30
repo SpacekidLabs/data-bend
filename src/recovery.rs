@@ -1,5 +1,6 @@
 use crate::{
     editor::{Editor, Track},
+    sound::Sound,
     wav,
 };
 use serde::{Deserialize, Serialize};
@@ -74,7 +75,7 @@ struct Saved<E> {
     editor: E,
 }
 /// Audio that is on disk, and the file it is in.
-type Written = (Arc<Vec<f32>>, String);
+type Written = (Arc<Sound>, String);
 /// Writes the recovery data, and the audio only when it changed.
 pub struct Store {
     dir: PathBuf,
@@ -212,13 +213,13 @@ fn migrate(old: Multitrack, path: &Path, dir: &Path) -> (Editor, Option<String>)
             track.state.name = t.name;
             track.zoom = t.zoom;
             track.slices = t.slices;
-            track.state.audio = Arc::new(audio);
+            track.state.audio = Arc::new(audio.into());
             track.state.selection = t.state.selection;
             track.state.markers = t.state.markers;
             track.state.fades = t.state.fades;
         } else if !audio.is_empty() {
             let folder = dir.join("recovered-tracks");
-            let saved = wav::encode_float(&audio, old.sample_rate).and_then(|bytes| {
+            let saved = wav::encode_float(&audio.into(), old.sample_rate).and_then(|bytes| {
                 fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
                 let stem = t.name.strip_suffix(".wav").unwrap_or(&t.name);
                 write_new(&folder, stem, "wav", &bytes).map_err(|e| e.to_string())

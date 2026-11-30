@@ -6,6 +6,7 @@ pub mod rate;
 mod transients;
 mod wavelet;
 mod waves;
+use crate::sound::Sound;
 pub use level::{gain_match, matches_level};
 use serde_json::Value;
 use std::f64::consts::PI;
@@ -52,6 +53,41 @@ pub fn resample(r: &[f32], rate: f64) -> Vec<f32> {
         .collect()
 }
 pub fn process(id: &str, r: &[f32], sr: u32, p: &Value, seed: u32) -> Result<Vec<f32>, String> {
+    channel(id, r, r, sr, p, seed)
+}
+/// Runs a processor on each channel. Linked channels share the random seed and the
+/// slice points, and Spectral Rotator's level; independent ones share nothing.
+pub fn process_sound(
+    id: &str,
+    sound: &Sound,
+    sr: u32,
+    p: &Value,
+    seed: u32,
+    linked: bool,
+) -> Result<Sound, String> {
+    let guide = sound.guide();
+    let mut out = vec![];
+    for (i, r) in sound.channels().iter().enumerate() {
+        out.push(if linked {
+            channel(id, r, &guide, sr, p, seed)?
+        } else {
+            channel(id, r, r, sr, p, seed ^ (i as u32).wrapping_mul(0x9e3779b9))?
+        });
+    }
+    if id == "spectralRotator" && linked && sound.is_stereo() && !sound.is_empty() {
+        let scale = spectral_scale(sound.channels().iter().map(Vec::as_slice));
+        return Ok(sound.map(|r| spectral(r, scale)));
+    }
+    Ok(Sound::new(out))
+}
+fn channel(
+    id: &str,
+    r: &[f32],
+    guide: &[f32],
+    sr: u32,
+    p: &Value,
+    seed: u32,
+) -> Result<Vec<f32>, String> {
     if !rate::RATES.contains(&sr) {
         return Err("Unsupported sample rate".into());
     }
@@ -65,24 +101,32 @@ pub fn process(id: &str, r: &[f32], sr: u32, p: &Value, seed: u32) -> Result<Vec
         return Ok(vec![]);
     }
     let mut rng = Random::new(seed);
-    let out = raw(id, r, sr as f64, p, &mut rng)?;
+    let out = raw(id, r, guide, sr as f64, p, &mut rng)?;
     if out.iter().any(|x| !x.is_finite()) {
         return Err("Processor produced non-finite audio".into());
     }
     Ok(out)
 }
-fn raw(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Result<Vec<f32>, String> {
+/// `guide` is where slice points are found; it is as long as `r`.
+fn raw(
+    id: &str,
+    r: &[f32],
+    guide: &[f32],
+    sr: f64,
+    p: &Value,
+    rng: &mut Random,
+) -> Result<Vec<f32>, String> {
     if id.starts_with("ws") {
-        return Ok(waves::process(id, r, p, rng));
+        return Ok(waves::process(id, r, guide, p, rng));
     }
     if id.starts_with("wavelet") || ["scaleCorruptor", "entropyGlitch"].contains(&id) {
         return Ok(wavelet::process(id, r, p, rng));
     }
     if id == "wavesetKMeans" {
-        return clustering::process(r, sr, p, rng);
+        return clustering::process(r, guide, sr, p, rng);
     }
     if id == "destroy" {
-        return Ok(destroy::process(r, sr, rng));
+        return Ok(destroy::process(r, guide, sr, rng));
     }
     let l = r.len();
     let mut o = vec![0.0f32; l];
@@ -418,7 +462,7 @@ fn raw(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Result<Vec<
             }
         }
         "granStretch" | "granPitch" | "granFreeze" => return Ok(granular(id, r, sr, p, rng)),
-        "spectralRotator" => return Ok(spectral(r)),
+        "spectralRotator" => return Ok(spectral(r, spectral_scale([r]))),
         "fadeIn" | "fadeOut" => {
             for i in 0..l {
                 let mut t = i as f64 / l as f64;
@@ -500,9 +544,9 @@ fn granular(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Vec<f3
     }
     out
 }
-fn spectral(r: &[f32]) -> Vec<f32> {
+/// An inverse FFT of the odd mirror of the region.
+fn rotate(r: &[f32]) -> Vec<rustfft::num_complex::Complex<f32>> {
     use rustfft::{FftPlanner, num_complex::Complex};
-    // An inverse FFT of the odd mirror of the region.
     let mut data: Vec<_> = r
         .iter()
         .chain(r[1..].iter().rev())
@@ -516,14 +560,24 @@ fn spectral(r: &[f32]) -> Vec<f32> {
     for x in &mut data {
         *x /= len;
     }
-    let input_energy: f32 = r.iter().map(|x| x * x).sum();
-    let output_energy: f32 = data.iter().map(|x| x.norm_sqr()).sum();
-    let scale = if output_energy > 0.0 {
-        (input_energy / output_energy).sqrt()
+    data
+}
+/// Keeps the energy of the source. Linked channels use one scale for all of them.
+fn spectral_scale<'a>(sources: impl IntoIterator<Item = &'a [f32]>) -> f32 {
+    let (mut input, mut output) = (0.0f32, 0.0f32);
+    for r in sources {
+        input += r.iter().map(|x| x * x).sum::<f32>();
+        output += rotate(r).iter().map(|x| x.norm_sqr()).sum::<f32>();
+    }
+    if output > 0.0 {
+        (input / output).sqrt()
     } else {
         1.0
-    };
-    data.iter()
+    }
+}
+fn spectral(r: &[f32], scale: f32) -> Vec<f32> {
+    rotate(r)
+        .iter()
         .map(|x| (x.re * scale).clamp(-1.0, 1.0))
         .collect()
 }

@@ -1,3 +1,4 @@
+use crate::sound::Sound;
 use std::collections::VecDeque;
 
 /// A processed region is raised by at most this much (12 dB) to match its source.
@@ -26,8 +27,28 @@ pub fn rms(r: &[f32]) -> f64 {
 }
 /// Brings `out` to the RMS of `input`, then limits it.
 pub fn gain_match(input: &[f32], out: &mut [f32], sr: u32) {
-    let scale = (rms(input) / rms(out).max(1e-6)).min(MAX_GAIN);
-    for x in out.iter_mut() {
+    match_channels(&[input], &mut [out], sr);
+}
+/// The same for a whole sound. Linked channels share one gain, so their balance stays.
+pub fn match_sound(input: &Sound, out: Sound, sr: u32, linked: bool) -> Sound {
+    let mut channels = out.channels().to_vec();
+    if linked {
+        let input: Vec<&[f32]> = input.channels().iter().map(Vec::as_slice).collect();
+        let mut out: Vec<&mut [f32]> = channels.iter_mut().map(Vec::as_mut_slice).collect();
+        match_channels(&input, &mut out, sr);
+    } else {
+        for (input, out) in input.channels().iter().zip(&mut channels) {
+            gain_match(input, out, sr);
+        }
+    }
+    Sound::new(channels)
+}
+fn match_channels(input: &[&[f32]], out: &mut [&mut [f32]], sr: u32) {
+    let power = |x: &[f32]| rms(x).powi(2);
+    let source = input.iter().map(|x| power(x)).sum::<f64>().sqrt();
+    let result = out.iter().map(|x| power(x)).sum::<f64>().sqrt();
+    let scale = (source / result.max(1e-6)).min(MAX_GAIN);
+    for x in out.iter_mut().flat_map(|c| c.iter_mut()) {
         if scale.is_finite() && (scale - 1.0).abs() > 0.001 && scale > 0.0 {
             *x = (*x as f64 * scale) as f32;
         }
@@ -35,17 +56,26 @@ pub fn gain_match(input: &[f32], out: &mut [f32], sr: u32) {
             *x = 0.0;
         }
     }
-    limit(out, sr);
+    limit_channels(out, sr);
 }
 /// Lookahead limiter: the gain falls and recovers smoothly around each peak.
 /// Audio that stays within full scale is left alone.
 pub fn limit(out: &mut [f32], sr: u32) {
-    if out.iter().all(|x| x.abs() <= 1.0) {
+    limit_channels(&mut [out], sr);
+}
+fn limit_channels(out: &mut [&mut [f32]], sr: u32) {
+    if out.iter().flat_map(|c| c.iter()).all(|x| x.abs() <= 1.0) {
         return;
     }
-    let len = out.len();
+    let len = out.iter().map(|c| c.len()).max().unwrap_or(0);
     let reach = (sr as usize / 200).max(1);
-    let need = |i: usize| (CEILING / (out[i] as f64).abs().max(1e-9)).min(1.0);
+    let need = |i: usize| {
+        let peak = out
+            .iter()
+            .filter_map(|c| c.get(i))
+            .fold(1e-9, |m: f64, x| m.max(x.abs() as f64));
+        (CEILING / peak).min(1.0)
+    };
     let mut lowest = Vec::with_capacity(len);
     let mut window: VecDeque<(usize, f64)> = VecDeque::new();
     let mut next = 0;
@@ -73,6 +103,8 @@ pub fn limit(out: &mut [f32], sr: u32) {
         let a = i.saturating_sub(reach);
         let b = len.min(i + reach + 1);
         let gain = (sums[b] - sums[a]) / (b - a) as f64;
-        out[i] = (out[i] as f64 * gain) as f32;
+        for x in out.iter_mut().filter_map(|c| c.get_mut(i)) {
+            *x = (*x as f64 * gain) as f32;
+        }
     }
 }

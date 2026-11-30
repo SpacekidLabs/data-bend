@@ -212,8 +212,8 @@ fn transients_are_found_where_they_were() {
             let markers = found.iter().map(|&m| m as f32).collect();
             rendered.push((sr, json!(threshold), audio.len(), markers));
         }
-        let gated = dsp::transient_gate(&audio[..3000], sr, 0.7);
-        rendered.push((sr, json!("gate"), 3000, gated));
+        let gated = dsp::transient_gate(&audio[..3000].to_vec().into(), sr, 0.7);
+        rendered.push((sr, json!("gate"), 3000, gated.channel(0).to_vec()));
     }
     check("transients", rendered).unwrap();
 }

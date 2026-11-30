@@ -1,6 +1,6 @@
 use super::*;
-pub fn process(r: &[f32], sr: f64, rng: &mut Random) -> Vec<f32> {
-    let mut slices = detect_transients(r, sr as u32, 0.08);
+pub fn process(r: &[f32], guide: &[f32], sr: f64, rng: &mut Random) -> Vec<f32> {
+    let mut slices = detect_transients(guide, sr as u32, 0.08);
     if slices.len() < 4 {
         slices = (0..16).map(|i| i * (r.len() / 16)).collect();
     }
