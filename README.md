@@ -2,6 +2,8 @@
 
 DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 49 processors, and export WAV.
 
+Watch and listen: [DATABEND mangling a drum loop](https://www.youtube.com/watch?v=CnXfKw57WOM).
+
 The desktop app is native Rust: egui for the interface, CPAL for playback, Symphonia for decoding and RustFFT for spectral processing. It loads no JavaScript, HTML, Electron or webview.
 
 DATABEND also runs in the browser at **[databend.spacekidlabs.com](https://databend.spacekidlabs.com)**. That version is the original JavaScript app, kept in [`web/`](#databend-online-web).
