@@ -7,6 +7,8 @@ use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, RichText, Sen
 use serde_json::Value;
 
 pub const HEIGHT: f32 = 214.0;
+/// The strip folded down to one line.
+pub const FOLDED: f32 = 30.0;
 const FAMILY_WIDTH: f32 = 150.0;
 const FAVOURITES: &str = "fav";
 const RECENT: &str = "recent";
@@ -16,8 +18,6 @@ pub struct Strip {
     /// A category, FAVOURITES or RECENT. Empty means the first category.
     pub family: String,
     pub query: String,
-    /// Puts the cursor in the search field on the next frame (P).
-    pub focus: bool,
     /// The processor that stays open after Bend, with its settings.
     pub picked: Option<(String, Value)>,
 }
@@ -90,8 +90,22 @@ impl Databend {
             .as_ref()
             .map(|m| (m.processor.id.clone(), m.params.clone()));
     }
+    pub(super) fn strip_height(&self) -> f32 {
+        if self.settings.strip_folded {
+            FOLDED
+        } else {
+            HEIGHT
+        }
+    }
+    fn fold(&mut self, folded: bool) {
+        self.change_settings(|s| s.strip_folded = folded);
+    }
     pub(super) fn strip(&mut self, ctx: &egui::Context) {
         self.keep_open();
+        if self.settings.strip_folded {
+            self.folded_strip(ctx);
+            return;
+        }
         egui::TopBottomPanel::bottom("strip")
             .exact_height(HEIGHT)
             .frame(
@@ -129,13 +143,80 @@ impl Databend {
                 );
             });
     }
+    /// One line under the waveform; an open processor's settings float above it.
+    fn folded_strip(&mut self, ctx: &egui::Context) {
+        let mut unfold = false;
+        egui::TopBottomPanel::bottom("strip")
+            .exact_height(FOLDED)
+            .frame(
+                egui::Frame::new()
+                    .fill(SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER)),
+            )
+            .show(ctx, |ui| {
+                let rect = ui.max_rect();
+                let response = ui
+                    .interact(rect, ui.id().with("unfold"), Sense::click())
+                    .on_hover_text("Show the processors (P opens the list)");
+                let p = ui.painter();
+                p.text(
+                    rect.left_center() + Vec2::new(16.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    "▲  PROCESSORS",
+                    FontId::monospace(10.5),
+                    if response.hovered() { AMBER } else { MUTED },
+                );
+                p.text(
+                    rect.right_center() - Vec2::new(16.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    "P  list",
+                    FontId::monospace(10.0),
+                    MUTED.gamma_multiply(0.7),
+                );
+                unfold = response.clicked();
+            });
+        if unfold {
+            self.fold(false);
+            return;
+        }
+        if self.modal.is_none() || self.fx.open {
+            return;
+        }
+        let width = (ctx.screen_rect().width() - 40.0).min(760.0);
+        egui::Window::new("Processor settings")
+            .id(egui::Id::new("floating-settings"))
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -(FOLDED + 12.0)))
+            .fixed_size(Vec2::new(width, HEIGHT - 28.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(5)
+                    .inner_margin(egui::Margin::symmetric(18, 14)),
+            )
+            .show(ctx, |ui| self.effect_settings(ui, ctx));
+    }
     fn family_column(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(2.0);
+        let mut fold = false;
         ui.horizontal(|ui| {
             ui.add_space(16.0);
             ui.label(label("FAMILY"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(10.0);
+                fold = ui
+                    .add(egui::Button::new(RichText::new("▼").size(9.0).color(MUTED)).frame(false))
+                    .on_hover_text("Fold the processors away (P still opens the list)")
+                    .clicked();
+            });
         });
+        if fold {
+            self.fold(true);
+        }
         ui.add_space(8.0);
         let current = self.family();
         let searching = !self.strip.query.trim().is_empty();
@@ -194,9 +275,6 @@ impl Databend {
                         .hint_text(RichText::new("Search").color(MUTED))
                         .desired_width(120.0),
                 );
-                if std::mem::take(&mut self.strip.focus) {
-                    search.request_focus();
-                }
                 if search.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter)) {
                     chosen = list.first().copied();
                 }

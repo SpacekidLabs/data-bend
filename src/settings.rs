@@ -19,6 +19,8 @@ pub struct Settings {
     /// Steps in a random chain.
     pub chain: ChainLength,
     pub raw: raw::Format,
+    /// The processor strip under the waveform is folded down to one line.
+    pub strip_folded: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

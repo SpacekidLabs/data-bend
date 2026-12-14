@@ -23,6 +23,7 @@ use std::{
 };
 mod controls;
 mod effect;
+mod fx_list;
 mod kit_dialog;
 mod raw_dialog;
 mod slicing;
@@ -224,6 +225,7 @@ pub struct Databend {
     status_until: Instant,
     processors: Vec<Processor>,
     strip: strip::Strip,
+    fx: fx_list::FxList,
     slicing: bool,
     kit: bool,
     raw: Option<RawImport>,
@@ -305,6 +307,7 @@ impl Databend {
             status_until: Instant::now() + Duration::from_secs(20),
             processors: catalog::processors(),
             strip: Default::default(),
+            fx: Default::default(),
             slicing: false,
             kit: false,
             raw: None,
@@ -392,7 +395,12 @@ impl Databend {
     }
     /// Something is open over the canvas. The strip's processor is not: it sits below.
     fn dialog(&self) -> bool {
-        self.slicing || self.kit || self.raw.is_some() || self.browser || self.clear_confirm
+        self.slicing
+            || self.kit
+            || self.raw.is_some()
+            || self.browser
+            || self.clear_confirm
+            || self.fx.open
     }
     fn busy(&self) -> bool {
         self.pending.is_some()
@@ -1109,6 +1117,10 @@ impl Databend {
             }
         });
         if action == Some("escape") {
+            if self.fx.open {
+                self.fx.open = false;
+                return;
+            }
             if self.modal.is_some()
                 && !self.slicing
                 && !self.kit
@@ -1151,7 +1163,7 @@ impl Databend {
         }
         match action {
             Some("play") => self.play(),
-            Some("fx") => self.strip.focus = true,
+            Some("fx") => self.fx.toggle(),
             Some("load") => self.open_file(ctx),
             Some("raw") => self.pick_raw(ctx),
             Some("export") => self.export(ctx),
@@ -1722,7 +1734,7 @@ impl Databend {
         egui::Area::new(egui::Id::new("slice-toolbar"))
             .anchor(
                 Align2::CENTER_BOTTOM,
-                Vec2::new(0.0, -(strip::HEIGHT + 28.0)),
+                Vec2::new(0.0, -(self.strip_height() + 28.0)),
             )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -1880,6 +1892,7 @@ impl Databend {
             .show(ctx, |ui| {
                 self.canvas(ui, ctx);
             });
+        self.fx_list(ctx);
         self.slice_toolbar(ctx, frame);
         self.slicing(ctx);
         self.kit_dialog(ctx);
@@ -1915,7 +1928,7 @@ impl Databend {
             egui::Area::new(egui::Id::new("progress"))
                 .anchor(
                     Align2::CENTER_BOTTOM,
-                    Vec2::new(0.0, -(strip::HEIGHT + 62.0)),
+                    Vec2::new(0.0, -(self.strip_height() + 62.0)),
                 )
                 .order(egui::Order::Tooltip)
                 .show(ctx, |ui| {

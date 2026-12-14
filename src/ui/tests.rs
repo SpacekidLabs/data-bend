@@ -140,7 +140,7 @@ impl App {
         }
         self.frames(2);
     }
-    /// Finds a processor with the strip's search and opens it.
+    /// Finds a processor in the P list and opens it.
     fn open_effect(&mut self, label: &str) {
         self.key(Key::P);
         self.write(label);
@@ -209,8 +209,8 @@ fn a_processor_is_found_with_p_and_a_few_letters() {
     let mut a = App::with_sound("search");
     a.key(Key::P);
     a.write("kar");
-    assert!(a.find("FOUND · 1").is_some());
-    assert!(a.find("BitCrush").is_none());
+    assert!(a.find("EFFECTS PROCESSORS").is_some());
+    assert!(a.find("Found").is_some());
     a.key(Key::Enter);
     assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "karplus");
     // The waveform stays usable while a processor is open.
@@ -272,7 +272,7 @@ fn favourites_and_recents_come_first_and_are_remembered() {
 fn the_fonts_have_the_symbols_the_interface_uses() {
     let a = App::new("glyphs");
     let font = FontId::proportional(12.0);
-    for c in "★☆✂◀▶⟲½×⤴⤵↑↓↙→".chars() {
+    for c in "★☆✂◀▶⟲½×⤴⤵↑↓↙→▼▲".chars() {
         assert!(a.ctx.fonts(|f| f.has_glyph(&font, c)), "{c}");
     }
 }
@@ -446,4 +446,38 @@ fn the_edit_and_slices_tabs_switch_mode() {
     a.click("EDIT");
     a.settle();
     assert!(!a.app.editor.track.slices);
+}
+#[test]
+fn the_strip_folds_and_p_still_opens_the_processor_list() {
+    let mut a = App::with_sound("fold");
+    assert!(a.find("FAMILY").is_some());
+    a.click("▼");
+    assert!(a.app.settings.strip_folded);
+    assert!(a.find("FAMILY").is_none());
+    // Folding is remembered.
+    let mut a = a.relaunch();
+    a.app
+        .editor
+        .track
+        .load(vec![0.3; 48000], 48000, "x.wav".into());
+    a.frames(2);
+    assert!(a.app.settings.strip_folded);
+    // P opens the list; a pick opens its settings above the folded strip.
+    a.key(Key::P);
+    assert!(a.find("EFFECTS PROCESSORS").is_some());
+    a.click("Rate Crush");
+    assert!(!a.app.fx.open);
+    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "rateCrush");
+    assert!(a.find("Bend").is_some());
+    // Escape closes the list without touching the open processor.
+    a.key(Key::P);
+    a.key(Key::Escape);
+    assert!(!a.app.fx.open);
+    assert!(a.app.modal.is_some());
+    a.click("▲  PROCESSORS");
+    assert!(!a.app.settings.strip_folded);
+    assert!(a.find("FAMILY").is_some());
+    // P works with the strip open too.
+    a.key(Key::P);
+    assert!(a.find("EFFECTS PROCESSORS").is_some());
 }
