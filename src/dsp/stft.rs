@@ -79,13 +79,6 @@ pub fn process(
     let size = s(p, "size").parse().unwrap_or(2048);
     let hop = (size / 4) as f64;
     let wet = match id {
-        "spectralSort" => {
-            let group = n(p, "group") as usize;
-            let up = s(p, "order") == "up";
-            stft(r, guide, size, |_, bins, guide| {
-                sort(bins, guide, group, up)
-            })
-        }
         "spectralFreeze" => {
             let hold = (n(p, "hold") / 1000.0 * sr / hop).round().max(1.0) as usize;
             let jitter = n(p, "jitter");
@@ -171,28 +164,6 @@ pub fn process(
 fn shuffle(order: &mut [usize], rng: &mut Random) {
     for i in (1..order.len()).rev() {
         order.swap(i, rng.index(i + 1));
-    }
-}
-/// Sorts the magnitudes within groups of neighbouring bins, as they rank in the guide.
-/// The phases stay.
-fn sort(bins: &mut [Bin], guide: &[Bin], group: usize, up: bool) {
-    for start in (1..bins.len()).step_by(group.max(2)) {
-        let range = start..(start + group.max(2)).min(bins.len());
-        let mut rank: Vec<usize> = range.clone().collect();
-        rank.sort_by(|a, b| guide[*a].norm_sqr().total_cmp(&guide[*b].norm_sqr()));
-        if !up {
-            rank.reverse();
-        }
-        let levels: Vec<f64> = rank.iter().map(|&k| bins[k].norm()).collect();
-        for (k, level) in range.zip(levels) {
-            let norm = bins[k].norm();
-            let phase = if norm > 1e-12 {
-                bins[k] / norm
-            } else {
-                Bin::new(1.0, 0.0)
-            };
-            bins[k] = phase * level;
-        }
     }
 }
 /// Puts the strongest partials, counted from low to high, in each other's place.

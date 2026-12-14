@@ -5,12 +5,11 @@ use std::collections::VecDeque;
 pub const MAX_GAIN: f64 = 4.0;
 const CEILING: f64 = 0.99;
 
-/// K-Means and Spectral Rotator set their own level. For the rest listed here,
+/// K-Means sets its own level. For the rest listed here,
 /// the change in level is the effect.
 pub fn matches_level(id: &str) -> bool {
     ![
         "wavesetKMeans",
-        "spectralRotator",
         "fadeIn",
         "fadeOut",
         "tapeStop",

@@ -163,23 +163,23 @@ fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
 #[test]
 fn random_changes_every_control_but_the_locked_ones() {
     let mut a = App::with_sound("random");
-    a.open_effect("Bytebeat Shaper");
+    a.open_effect("Formant Vowel");
     let modal = a.app.modal.as_ref().unwrap();
-    assert_eq!(modal.processor.id, "bytebeat");
+    assert_eq!(modal.processor.id, "formantFilter");
     let before = modal.params.clone();
     a.click("Random");
     let after = a.app.modal.as_ref().unwrap().params.clone();
-    for key in ["mode", "shift", "mix"] {
+    for key in ["vowel", "resonance", "mix"] {
         assert_ne!(before[key], after[key], "{key}");
     }
     // Clicking a control's name locks it.
-    a.click("EQUATION MODE");
-    assert!(a.find("EQUATION MODE ·L").is_some());
+    a.click("VOWEL FORMANT");
+    assert!(a.find("VOWEL FORMANT ·L").is_some());
     let mut last = after.clone();
     for _ in 0..5 {
         a.click("Random");
         let now = a.app.modal.as_ref().unwrap().params.clone();
-        assert_eq!(now["mode"], after["mode"]);
+        assert_eq!(now["vowel"], after["vowel"]);
         let mix = |p: &Value| p["mix"].as_f64().unwrap();
         assert!((mix(&now) - mix(&last)).abs() > 1e-6);
         last = now;
@@ -187,7 +187,7 @@ fn random_changes_every_control_but_the_locked_ones() {
     // The lock is still there at the next launch.
     let dir = a.app.data_dir.clone();
     let again = a.relaunch();
-    assert!(again.app.settings.locked["bytebeat"].contains("mode"));
+    assert!(again.app.settings.locked["formantFilter"].contains("vowel"));
     let _ = std::fs::remove_dir_all(dir);
 }
 #[test]

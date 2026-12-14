@@ -240,53 +240,6 @@ fn a_changed_sample_or_length_fails() {
     assert!(render(0.0, 5999).is_err());
 }
 #[test]
-fn scramble_preserves_samples() {
-    let r: Vec<_> = (0..1000).map(|i| (i as f32 * 0.15).sin()).collect();
-    let mut out = databend::dsp::process(
-        "wsScramble",
-        &r,
-        44100,
-        &serde_json::json!({"chunkSize":8}),
-        7,
-    )
-    .unwrap();
-    let mut orig = r;
-    orig.sort_by(f32::total_cmp);
-    out.sort_by(f32::total_cmp);
-    assert_eq!(orig, out);
-}
-
-#[test]
-fn spectral_rotation_matches_direct_transform() {
-    use std::f64::consts::PI;
-    let input: Vec<_> = (0..129).map(|i| (i as f32 * 0.15).sin() * 0.3).collect();
-    let source: Vec<_> = input.iter().map(|&x| x as f64).collect();
-    let mirrored: Vec<_> = source
-        .iter()
-        .chain(source[1..].iter().rev())
-        .copied()
-        .collect();
-    let len = mirrored.len() as f64;
-    let expected: Vec<_> = (0..input.len())
-        .map(|k| {
-            mirrored
-                .iter()
-                .enumerate()
-                .map(|(n, x)| x * (2.0 * PI * k as f64 * n as f64 / len).cos())
-                .sum::<f64>()
-                / len
-        })
-        .collect();
-    let scale = (source.iter().map(|x| x * x).sum::<f64>()
-        / expected.iter().map(|x| x * x).sum::<f64>())
-    .sqrt();
-    let out = databend::dsp::process("spectralRotator", &input, 44100, &serde_json::json!({}), 0)
-        .unwrap();
-    for (a, b) in out.iter().zip(expected) {
-        assert!((*a as f64 - (b * scale).clamp(-1.0, 1.0)).abs() < 2e-6);
-    }
-}
-#[test]
 fn zero_means_zero() {
     let source: Vec<f32> = (0..20000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
     let params = json!({"pitchShift":0,"grainSize":50});

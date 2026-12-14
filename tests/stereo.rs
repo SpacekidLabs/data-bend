@@ -75,13 +75,11 @@ fn an_off_centre_sound_keeps_its_balance_where_the_processor_only_moves_or_scale
             "fold",
             "warp",
             "muLaw",
-            "bytebeat",
             "cheby",
             "selfFm",
             "chaosMap",
             "scaleCorruptor",
             "waveletTreeDisruptor",
-            "waveletFold",
             "waveletQuant",
             "entropyGlitch",
             "destroy",
@@ -92,12 +90,7 @@ fn an_off_centre_sound_keeps_its_balance_where_the_processor_only_moves_or_scale
         }
         let out = render(&id, &params, &stereo, true);
         for (i, (l, r)) in out.channel(0).iter().zip(out.channel(1)).enumerate() {
-            // Spectral Rotator still clips its loudest bins.
-            let clipped = id == "spectralRotator" && l.abs() == 1.0;
-            assert!(
-                clipped || (l * 0.25 - r).abs() < 2e-4,
-                "{id} at {i}: {l} {r}"
-            );
+            assert!((l * 0.25 - r).abs() < 2e-4, "{id} at {i}: {l} {r}");
         }
     }
 }
@@ -105,7 +98,7 @@ fn an_off_centre_sound_keeps_its_balance_where_the_processor_only_moves_or_scale
 fn independent_channels_have_their_own_slices_and_seed() {
     let mono = tone(16384);
     let stereo = Sound::new(vec![mono.clone(), mono]);
-    for id in ["wsScramble", "granFreeze", "destroy"] {
+    for id in ["shredder", "granFreeze", "destroy"] {
         let params = processors().into_iter().find(|p| p.0 == id).unwrap().1;
         let out = render(id, &params, &stereo, false);
         assert_ne!(out.channel(0), out.channel(1), "{id}");
@@ -114,8 +107,8 @@ fn independent_channels_have_their_own_slices_and_seed() {
     let left = tone(16384);
     let right: Vec<f32> = (0..16384).map(|i| (i as f32 * 0.005).sin() * 0.4).collect();
     let out = render(
-        "wsOmit",
-        &json!({"step":2}),
+        "wsRepeat",
+        &json!({"repeats":3}),
         &Sound::new(vec![left, right]),
         false,
     );

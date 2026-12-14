@@ -82,10 +82,6 @@ pub fn process_sound(
             channel(id, r, r, sr, p, seed ^ (i as u32).wrapping_mul(0x9e3779b9))?
         });
     }
-    if id == "spectralRotator" && linked && sound.is_stereo() && !sound.is_empty() {
-        let scale = spectral_scale(sound.channels().iter().map(Vec::as_slice));
-        return Ok(sound.map(|r| spectral(r, scale)));
-    }
     Ok(Sound::new(out))
 }
 fn channel(
@@ -125,13 +121,12 @@ fn raw(
     rng: &mut Random,
 ) -> Result<Vec<f32>, String> {
     if id.starts_with("ws") {
-        return Ok(waves::process(id, r, guide, p, rng));
+        return Ok(waves::process(id, r, guide, p));
     }
     if id.starts_with("wavelet") || ["scaleCorruptor", "entropyGlitch"].contains(&id) {
         return Ok(wavelet::process(id, r, p, rng));
     }
     let stft_based = [
-        "spectralSort",
         "spectralFreeze",
         "spectralBlur",
         "spectralGate",
@@ -213,16 +208,6 @@ fn raw(
                 o[i] = (r[ix] as f64 * (1.0 - t)) as f32;
             }
         }
-        "melter" => {
-            let mut fb = 0.0;
-            for i in 0..l {
-                if i % n(p, "chunkSize").max(1.0) as usize == 0 {
-                    fb = 0.0;
-                }
-                fb = r[i] as f64 * 0.5 + fb * 0.5;
-                o[i] = (r[i] as f64 * (1.0 - n(p, "mix")) + fb * n(p, "mix")) as f32;
-            }
-        }
         "shredder" => {
             let slice = (sr / n(p, "sliceDiv")).floor().max(1.0) as usize;
             for start in (0..l).step_by(slice) {
@@ -246,21 +231,6 @@ fn raw(
             let mut b = Biquad::new(b0, b1, b2, 1.0 + alpha, -2.0 * c, 1.0 - alpha);
             for i in 0..l {
                 o[i] = b.tick(r[i] as f64) as f32;
-            }
-        }
-        "phaser" => {
-            let mut z = [0.0; 4];
-            let mut fb = 0.0;
-            for i in 0..l {
-                let lfo = (2.0 * PI * n(p, "rate") * (i as f64 / sr)).sin();
-                let d = 0.5 * (1.0 + lfo) * n(p, "depth");
-                let mut y = r[i] as f64 + fb * n(p, "feedback");
-                for z in &mut z {
-                    *z = y * d + *z * (1.0 - d);
-                    y = *z - y * d;
-                }
-                fb = y;
-                o[i] = (r[i] as f64 * 0.5 + y * 0.5) as f32;
             }
         }
         "delay" => {
@@ -304,28 +274,6 @@ fn raw(
                 let d = (y as f64 - 128.0) / 127.0;
                 let sg = if d < 0.0 { -1.0 } else { 1.0 };
                 o[i] = (sg * ((256.0f64.powf(d.abs()) - 1.0) / 255.0)).clamp(-1.0, 1.0) as f32;
-            }
-        }
-        "bytebeat" => {
-            for i in 0..l {
-                let x = r[i] as f64;
-                let v = (x * 32767.0).floor() as i32;
-                let t = i as i32;
-                let shift = (n(p, "shift") as u32) % 32;
-                let mut res = match s(p, "mode") {
-                    "xor" => (v ^ (t >> shift)) & 0xffff,
-                    "rhythm" => v.wrapping_mul((t >> shift) | (t >> 12)) & 0xffff,
-                    "fractal" => ((v & t) | (v >> (shift % 8))) & 0xffff,
-                    "mod" => v.wrapping_mul(t & 0xff) % 32768,
-                    _ => v,
-                };
-                if res > 32767 {
-                    res -= 65536;
-                }
-                if res < -32768 {
-                    res += 65536;
-                }
-                o[i] = (x * (1.0 - n(p, "mix")) + res as f64 / 32767.0 * n(p, "mix")) as f32;
             }
         }
         "phaseScramble" => {
@@ -480,7 +428,6 @@ fn raw(
             }
         }
         "granStretch" | "granPitch" | "granFreeze" => return Ok(granular(id, r, sr, p, rng)),
-        "spectralRotator" => return Ok(spectral(r, spectral_scale([r]))),
         "fadeIn" | "fadeOut" => {
             for i in 0..l {
                 let mut t = i as f64 / l as f64;
@@ -561,43 +508,6 @@ fn granular(id: &str, r: &[f32], sr: f64, p: &Value, rng: &mut Random) -> Vec<f3
         }
     }
     out
-}
-/// An inverse FFT of the odd mirror of the region.
-fn rotate(r: &[f32]) -> Vec<rustfft::num_complex::Complex<f32>> {
-    use rustfft::{FftPlanner, num_complex::Complex};
-    let mut data: Vec<_> = r
-        .iter()
-        .chain(r[1..].iter().rev())
-        .map(|&x| Complex::new(x, 0.0))
-        .collect();
-    let len = data.len() as f32;
-    FftPlanner::new()
-        .plan_fft_inverse(data.len())
-        .process(&mut data);
-    data.truncate(r.len());
-    for x in &mut data {
-        *x /= len;
-    }
-    data
-}
-/// Keeps the energy of the source. Linked channels use one scale for all of them.
-fn spectral_scale<'a>(sources: impl IntoIterator<Item = &'a [f32]>) -> f32 {
-    let (mut input, mut output) = (0.0f32, 0.0f32);
-    for r in sources {
-        input += r.iter().map(|x| x * x).sum::<f32>();
-        output += rotate(r).iter().map(|x| x.norm_sqr()).sum::<f32>();
-    }
-    if output > 0.0 {
-        (input / output).sqrt()
-    } else {
-        1.0
-    }
-}
-fn spectral(r: &[f32], scale: f32) -> Vec<f32> {
-    rotate(r)
-        .iter()
-        .map(|x| (x.re * scale).clamp(-1.0, 1.0))
-        .collect()
 }
 #[derive(Clone)]
 struct Biquad {

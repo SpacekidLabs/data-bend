@@ -98,18 +98,6 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
                 }
             }
         }
-        "waveletFold" => {
-            let lvl = (c.len() as isize - n(p, "level") as isize).max(1) as usize;
-            if let Some(b) = c.get_mut(lvl) {
-                for x in b {
-                    let mut v = *x as f64 * n(p, "gain");
-                    for _ in 0..n(p, "folds") as usize {
-                        v = (v.abs() - 1.0).abs();
-                    }
-                    *x = ((v * 2.0 - 1.0) / n(p, "gain")) as f32;
-                }
-            }
-        }
         "waveletQuant" => {
             let split = c.len().saturating_sub(3).max(1);
             let step = 2.0f64.powf(n(p, "bits"));

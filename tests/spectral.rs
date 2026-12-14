@@ -66,7 +66,6 @@ fn settings_that_change_nothing_give_the_input_back() {
             "spectralFreeze",
             json!({"hold":20,"jitter":0,"size":"8192"}),
         ),
-        ("spectralSort", json!({"mix":0})),
         ("spectralGate", json!({"mix":0})),
         ("partialSwap", json!({"mix":0})),
     ] {
@@ -118,20 +117,6 @@ fn blur_lets_a_sound_ring_and_spreads_it_over_frequency() {
             .sum::<f64>()
     };
     assert!(beside(&wide) > beside(&x) * 400.0);
-}
-#[test]
-fn sorting_moves_energy_to_one_end_of_each_group() {
-    let x = noise(0.4, 48000);
-    // Groups of 64 bins of 23.4 Hz: the first runs from 23 to 1500 Hz.
-    let up = run("spectralSort", &x, json!({"group":64}));
-    let down = run("spectralSort", &x, json!({"group":64,"order":"down"}));
-    let band = |v: &[f32], from: f64| {
-        (0..10)
-            .map(|i| level(v, from + i as f64 * 20.0).powi(2))
-            .sum::<f64>()
-    };
-    assert!(band(&up, 1250.0) > band(&up, 100.0) * 8.0);
-    assert!(band(&down, 100.0) > band(&down, 1250.0) * 8.0);
 }
 #[test]
 fn swapped_partials_take_each_others_place() {

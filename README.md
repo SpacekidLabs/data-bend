@@ -1,6 +1,6 @@
 # DATABEND
 
-DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 49 processors, and export WAV.
+DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 39 processors, and export WAV.
 
 Watch and listen: [DATABEND mangling a drum loop](https://www.youtube.com/watch?v=CnXfKw57WOM).
 
@@ -66,7 +66,7 @@ With slices showing, an effect can be applied to each slice by itself: the same 
 
 Export Slice Kit, in the logo's and the waveform's context menu, writes each slice to its own WAV. It can name the files and a folder (`{name}`, `{n}`), trim silence, fade, normalise and write tags. The settings are remembered, silent slices are left out when trimming, and no file is ever overwritten.
 
-Listen, in the strip, loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop, Space and Escape stop it. A (or Dry | Bent) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Bend uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
+Listen, in the strip, loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop, Space and Escape stop it. A (or Dry | Bent) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Bend uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate and Waveset K-Means keep their own level.
 
 Random picks new settings, menus included, from ranges that work for each processor; clicking a control's name locks it (it turns amber), and Random leaves it as it is. Locks are remembered.
 
@@ -92,10 +92,9 @@ Only the named fixtures are rewritten, one file per processor. A new processor n
 
 ### Notes
 
-- The spectral processors (Bin Sort, Spectral Freeze, Blur and Gate, Partial Swap) share one STFT (`src/dsp/stft.rs`) that gives the input back when nothing is changed. Block Smear, which used to be called Spectral Smear, works on blocks of samples.
+- The spectral processors (Spectral Freeze, Blur and Gate, Partial Swap) share one STFT (`src/dsp/stft.rs`) that gives the input back when nothing is changed. Block Smear, which used to be called Spectral Smear, works on blocks of samples.
 - DSP uses f64 arithmetic and f32 storage. Wavelet coefficients are the original's. Export rounds to 16 bit, so a 16-bit file that isn't edited comes out bit for bit.
 - Randomized effects stay random; a seeded generator makes tests reproducible.
-- The automation selectors and Melter's feedback control do nothing yet.
 
 ## DATABEND online (`web/`)
 

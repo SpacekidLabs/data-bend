@@ -10,7 +10,7 @@
         "min": 1,
         "max": 16,
         "step": 1,
-        "defaultValue": 8,
+        "defaultValue": 4,
         "random": [
           2,
           8
@@ -150,58 +150,6 @@
     }
   },
   {
-    "id": "bytebeat",
-    "label": "Bytebeat Shaper",
-    "category": "Degradation & Distortion",
-    "title": "Bytebeat Shaper",
-    "controls": {
-      "mode": {
-        "type": "select",
-        "label": "Equation Mode",
-        "options": [
-          {
-            "value": "xor",
-            "label": "Logic XOR (v ^ t)"
-          },
-          {
-            "value": "rhythm",
-            "label": "Rhythm Split ((t >> 8) | t)"
-          },
-          {
-            "value": "fractal",
-            "label": "Fractal ((v & t) | (v >> 4))"
-          },
-          {
-            "value": "mod",
-            "label": "Modular Sweep ((v * t) % 32768)"
-          }
-        ]
-      },
-      "shift": {
-        "label": "Bit Shift Amount",
-        "min": 1,
-        "max": 16,
-        "step": 1,
-        "defaultValue": 8,
-        "random": [
-          3,
-          12
-        ]
-      },
-      "mix": {
-        "label": "Dry/Wet Mix",
-        "min": 0,
-        "max": 1,
-        "step": 0.01,
-        "defaultValue": 0.5,
-        "random": [
-          0.2,
-          0.6
-        ]
-      }
-    }
-  },
-  {
     "id": "cheby",
     "label": "Chebyshev",
     "category": "Degradation & Distortion",
@@ -251,49 +199,11 @@
     }
   },
   {
-    "id": "wsOmit",
-    "label": "Ws Omit",
-    "category": "Degradation & Distortion",
-    "title": "Waveset Omit",
-    "controls": {
-      "step": {
-        "label": "Omit Step",
-        "min": 2,
-        "max": 8,
-        "step": 1,
-        "defaultValue": 2,
-        "random": [
-          2,
-          6
-        ]
-      }
-    }
-  },
-  {
     "id": "wsReverse",
     "label": "Ws Reverse",
     "category": "Degradation & Distortion",
     "title": "Ws Reverse",
     "controls": {}
-  },
-  {
-    "id": "wsScramble",
-    "label": "Ws Scramble",
-    "category": "Degradation & Distortion",
-    "title": "Waveset Scramble",
-    "controls": {
-      "chunkSize": {
-        "label": "Chunk Size",
-        "min": 1,
-        "max": 32,
-        "step": 1,
-        "defaultValue": 8,
-        "random": [
-          1,
-          16
-        ]
-      }
-    }
   },
   {
     "id": "wsMultiply",
@@ -306,7 +216,7 @@
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 2,
+        "defaultValue": 3,
         "random": [
           2,
           6
@@ -348,55 +258,6 @@
         "random": [
           2,
           12
-        ]
-      }
-    }
-  },
-  {
-    "id": "wsFilter",
-    "label": "Ws Filter",
-    "category": "Degradation & Distortion",
-    "title": "Waveset Length Filter",
-    "controls": {
-      "minLength": {
-        "label": "Min Length (smps)",
-        "min": 1,
-        "max": 500,
-        "step": 1,
-        "defaultValue": 10,
-        "random": [
-          1,
-          60
-        ]
-      },
-      "maxLength": {
-        "label": "Max Length (smps)",
-        "min": 10,
-        "max": 8000,
-        "step": 10,
-        "defaultValue": 2000,
-        "random": [
-          200,
-          3000
-        ]
-      }
-    }
-  },
-  {
-    "id": "wsClip",
-    "label": "Ws Clip",
-    "category": "Degradation & Distortion",
-    "title": "Waveset Amplitude Gate",
-    "controls": {
-      "threshold": {
-        "label": "Threshold",
-        "min": 0.01,
-        "max": 1,
-        "step": 0.01,
-        "defaultValue": 0.5,
-        "random": [
-          0.02,
-          0.3
         ]
       }
     }
@@ -519,84 +380,6 @@
     }
   },
   {
-    "id": "melter",
-    "label": "Melter",
-    "category": "Time & Modulation",
-    "title": "Melter",
-    "controls": {
-      "chunkSize": {
-        "label": "Chunk Size",
-        "min": 4,
-        "max": 256,
-        "step": 4,
-        "defaultValue": 32,
-        "random": [
-          8,
-          256
-        ]
-      },
-      "feedback": {
-        "label": "Feedback",
-        "min": 0,
-        "max": 0.99,
-        "step": 0.01,
-        "defaultValue": 0.8
-      },
-      "mix": {
-        "label": "Mix",
-        "min": 0,
-        "max": 1,
-        "step": 0.01,
-        "defaultValue": 0.5,
-        "random": [
-          0.5,
-          1
-        ]
-      }
-    }
-  },
-  {
-    "id": "phaser",
-    "label": "Phaser",
-    "category": "Time & Modulation",
-    "title": "Phaser",
-    "controls": {
-      "rate": {
-        "label": "Rate (Hz)",
-        "min": 0.1,
-        "max": 10,
-        "step": 0.1,
-        "defaultValue": 1,
-        "random": [
-          0.1,
-          6
-        ]
-      },
-      "depth": {
-        "label": "Depth",
-        "min": 0.1,
-        "max": 1,
-        "step": 0.01,
-        "defaultValue": 0.7,
-        "random": [
-          0.4,
-          1
-        ]
-      },
-      "feedback": {
-        "label": "Feedback",
-        "min": 0,
-        "max": 0.9,
-        "step": 0.01,
-        "defaultValue": 0.5,
-        "random": [
-          0.2,
-          0.85
-        ]
-      }
-    }
-  },
-  {
     "id": "delay",
     "label": "Delay",
     "category": "Time & Modulation",
@@ -679,7 +462,7 @@
         "min": 50,
         "max": 1000,
         "step": 10,
-        "defaultValue": 300,
+        "defaultValue": 190,
         "random": [
           80,
           700
@@ -690,14 +473,14 @@
         "min": -12,
         "max": 12,
         "step": 1,
-        "defaultValue": 7
+        "defaultValue": -12
       },
       "feedback": {
         "label": "Feedback",
         "min": 0,
         "max": 0.95,
         "step": 0.01,
-        "defaultValue": 0.6,
+        "defaultValue": 0.85,
         "random": [
           0.3,
           0.85
@@ -708,7 +491,7 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.5,
+        "defaultValue": 0.6,
         "random": [
           0.3,
           0.7
@@ -764,7 +547,7 @@
         "min": 0.1,
         "max": 20,
         "step": 0.1,
-        "defaultValue": 5,
+        "defaultValue": 1.5,
         "random": [
           0.3,
           6
@@ -776,7 +559,7 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.35,
+        "defaultValue": 0.2,
         "random": [
           0,
           0.7
@@ -794,7 +577,8 @@
             "value": "no",
             "label": "Direct Amplitude"
           }
-        ]
+        ],
+        "defaultValue": "no"
       }
     }
   },
@@ -1068,14 +852,15 @@
             "value": "U",
             "label": "U (Blue)"
           }
-        ]
+        ],
+        "defaultValue": "O"
       },
       "resonance": {
         "label": "Filter Resonance (Q)",
         "min": 2,
         "max": 25,
         "step": 1,
-        "defaultValue": 10,
+        "defaultValue": 16,
         "random": [
           4,
           20
@@ -1086,87 +871,9 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.7,
-        "random": [
-          0.5,
-          1
-        ]
-      }
-    }
-  },
-  {
-    "id": "spectralRotator",
-    "label": "Spectral Rotator",
-    "category": "Spectral & Spatial",
-    "title": "Spectral Rotator",
-    "controls": {}
-  },
-  {
-    "id": "spectralSort",
-    "label": "Bin Sort",
-    "category": "Spectral & Spatial",
-    "title": "Spectral Bin Sorter",
-    "controls": {
-      "size": {
-        "label": "Window Size",
-        "type": "select",
-        "options": [
-          {
-            "value": "2048",
-            "label": "2048"
-          },
-          {
-            "value": "512",
-            "label": "512"
-          },
-          {
-            "value": "1024",
-            "label": "1024"
-          },
-          {
-            "value": "4096",
-            "label": "4096"
-          },
-          {
-            "value": "8192",
-            "label": "8192"
-          }
-        ]
-      },
-      "group": {
-        "label": "Bins per Group",
-        "min": 2,
-        "max": 512,
-        "step": 1,
-        "defaultValue": 24,
-        "random": [
-          4,
-          128
-        ],
-        "randomLog": true
-      },
-      "order": {
-        "label": "Order",
-        "type": "select",
-        "options": [
-          {
-            "value": "up",
-            "label": "Quiet to Loud"
-          },
-          {
-            "value": "down",
-            "label": "Loud to Quiet"
-          }
-        ]
-      },
-      "mix": {
-        "label": "Dry/Wet Mix",
-        "min": 0,
-        "max": 1,
-        "step": 0.01,
         "defaultValue": 1,
         "random": [
-          0.6,
+          0.5,
           1
         ]
       }
@@ -1408,14 +1115,15 @@
             "value": "8192",
             "label": "8192"
           }
-        ]
+        ],
+        "defaultValue": "1024"
       },
       "partials": {
         "label": "Partials",
         "min": 2,
         "max": 64,
         "step": 1,
-        "defaultValue": 12,
+        "defaultValue": 40,
         "random": [
           4,
           48
@@ -1426,7 +1134,7 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0,
+        "defaultValue": 0.15,
         "random": [
           0,
           0.2
@@ -1645,14 +1353,15 @@
             "value": "sine",
             "label": "Sine-Basis (Tonal)"
           }
-        ]
+        ],
+        "defaultValue": "haar"
       },
       "level": {
         "label": "Target Level",
         "min": 1,
         "max": 8,
         "step": 1,
-        "defaultValue": 2,
+        "defaultValue": 1,
         "random": [
           1,
           6
@@ -1667,69 +1376,6 @@
         "random": [
           0.5,
           1
-        ]
-      }
-    }
-  },
-  {
-    "id": "waveletFold",
-    "label": "Band-Folder",
-    "category": "Wavelet Architecture",
-    "title": "Wavelet Band-Folder",
-    "controls": {
-      "basis": {
-        "type": "select",
-        "label": "Wavelet Basis",
-        "options": [
-          {
-            "value": "haar",
-            "label": "Haar (Blocky)"
-          },
-          {
-            "value": "db4",
-            "label": "Daubechies-4"
-          },
-          {
-            "value": "db8",
-            "label": "Daubechies-8"
-          },
-          {
-            "value": "sine",
-            "label": "Sine-Basis (Tonal)"
-          }
-        ]
-      },
-      "level": {
-        "label": "Target Level",
-        "min": 1,
-        "max": 8,
-        "step": 1,
-        "defaultValue": 3,
-        "random": [
-          1,
-          6
-        ]
-      },
-      "gain": {
-        "label": "Fold Gain",
-        "min": 1,
-        "max": 20,
-        "step": 0.1,
-        "defaultValue": 5,
-        "random": [
-          1.5,
-          12
-        ]
-      },
-      "folds": {
-        "label": "Max Folds",
-        "min": 1,
-        "max": 8,
-        "step": 1,
-        "defaultValue": 3,
-        "random": [
-          1,
-          5
         ]
       }
     }
@@ -1760,21 +1406,22 @@
             "value": "sine",
             "label": "Sine-Basis (Tonal)"
           }
-        ]
+        ],
+        "defaultValue": "haar"
       },
       "target": {
         "label": "Target Band (1=Highs, 0=Lows)",
         "min": 0,
         "max": 1,
         "step": 1,
-        "defaultValue": 0
+        "defaultValue": 1
       },
       "bits": {
         "label": "Bit Depth",
         "min": 2,
         "max": 16,
         "step": 1,
-        "defaultValue": 4,
+        "defaultValue": 2,
         "random": [
           2,
           5
@@ -1808,14 +1455,15 @@
             "value": "sine",
             "label": "Sine-Basis (Tonal)"
           }
-        ]
+        ],
+        "defaultValue": "haar"
       },
       "flip": {
         "label": "Coefficient Flip",
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.1,
+        "defaultValue": 0.3,
         "random": [
           0.02,
           0.4
@@ -1826,7 +1474,7 @@
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "defaultValue": 0.05,
+        "defaultValue": 0.02,
         "random": [
           0.01,
           0.25

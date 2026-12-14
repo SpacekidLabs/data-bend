@@ -12,7 +12,7 @@ fn source() -> Arc<Sound> {
 #[test]
 fn every_effect_previews_the_selected_region_without_editing_and_commits_identically() {
     let processors = catalog::processors();
-    assert_eq!(processors.len(), 49);
+    assert_eq!(processors.len(), 39);
     for sr in [44100, 48000] {
         for p in &processors {
             let mut editor = Editor::new(sr);
@@ -197,30 +197,4 @@ fn current_error_resets_audition_and_empty_regions_are_reported() {
     assert!(!s.enabled());
     assert!(s.next_preview().is_none());
     assert!(s.cached().is_none());
-}
-
-#[test]
-fn settings_that_remove_all_audio_report_silence_without_restarting() {
-    let mut session = EffectSession::new(
-        "wsClip".into(),
-        json!({"threshold":0.9}),
-        Arc::new(vec![0.1, -0.1, 0.1, -0.1].into()),
-        0..4,
-        44100,
-        3,
-        true,
-    );
-    session.start();
-    let request = session.next_preview().unwrap();
-    let output = request.render().unwrap();
-    assert!(output.is_empty());
-    assert!(
-        session
-            .finish(request.revision, Ok(output))
-            .unwrap()
-            .is_err()
-    );
-    assert!(!session.enabled());
-    // Commit still preserves the effect's original behavior of deleting this region.
-    assert!(session.commit_request().render().unwrap().is_empty());
 }
