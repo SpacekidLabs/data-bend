@@ -423,6 +423,11 @@ impl Databend {
     }
     fn commit(&mut self, modal: Modal, ctx: &egui::Context) {
         self.stop();
+        // The floating settings of a folded strip close after Bend; the strip keeps
+        // its processor open.
+        if self.settings.strip_folded {
+            self.strip.picked = None;
+        }
         if modal.chain.is_empty() && modal.scope != Scope::RandomProcessor {
             self.change_settings(|s| s.used(&modal.processor.id));
         }

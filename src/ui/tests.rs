@@ -481,3 +481,22 @@ fn the_strip_folds_and_p_still_opens_the_processor_list() {
     a.key(Key::P);
     assert!(a.find("EFFECTS PROCESSORS").is_some());
 }
+#[test]
+fn the_floating_settings_close_after_bend() {
+    let mut a = App::with_sound("float-bend");
+    a.click("▼");
+    a.open_effect("BitCrush");
+    assert!(a.app.modal.is_some());
+    a.click("Bend");
+    a.settle();
+    a.frames(3);
+    assert!(a.app.modal.is_none());
+    assert_ne!(a.app.editor.track.state.audio.len(), 0);
+    // The open strip keeps it open, as before.
+    a.click("▲  PROCESSORS");
+    a.open_effect("BitCrush");
+    a.click("Bend");
+    a.settle();
+    a.frames(3);
+    assert!(a.app.modal.is_some());
+}

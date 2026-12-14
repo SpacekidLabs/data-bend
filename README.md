@@ -58,7 +58,7 @@ A file keeps its own sample rate (8 to 384 kHz) through editing and export; only
 
 The strip under the waveform holds the processors: the families on the left (Degrade, Time, Spectral, Wavelet, Favourites and the last eight used), the processors of one family in the middle, and the open processor's settings on the right. The waveform stays in view and selectable while a processor is open, and it stays open after Bend, so you can bend again or move the selection. Search finds a processor by a few letters; Enter opens the first. The star on a processor makes it a favourite. Escape closes the processor.
 
-P opens the list of all processors in a window, as before the strip, with search and the arrow keys; Escape closes it. ▼ next to FAMILY folds the strip down to one line, and ▲ PROCESSORS brings it back; DATABEND remembers which. With the strip folded, an open processor's settings float above that line.
+P opens the list of all processors in a window, as before the strip, with search and the arrow keys; Escape closes it. ▼ next to FAMILY folds the strip down to one line, and ▲ PROCESSORS brings it back; DATABEND remembers which. With the strip folded, an open processor's settings float above that line and close after Bend.
 
 T shows the slices, and detects them the first time. Double-click adds a marker, or removes the one under the pointer; drag moves it; M puts one at the playhead. Split and Merge in the slice toolbar work on the selected slice. Grid slices to equal parts or to beats at a tempo. Changing the threshold detects again around the markers you placed, moved or removed, and can be undone.
 
