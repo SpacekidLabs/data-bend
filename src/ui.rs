@@ -23,10 +23,10 @@ use std::{
 };
 mod controls;
 mod effect;
-mod fx_list;
 mod kit_dialog;
 mod raw_dialog;
 mod slicing;
+mod strip;
 #[cfg(test)]
 mod tests;
 use effect::Modal;
@@ -65,6 +65,14 @@ fn theme(ctx: &egui::Context) {
     fonts.font_data.insert(
         "jetbrains".into(),
         egui::FontData::from_static(include_bytes!("../assets/JetBrainsMono.ttf")).into(),
+    );
+    fonts.font_data.insert(
+        "spacemono".into(),
+        egui::FontData::from_static(include_bytes!("../assets/SpaceMono.ttf")).into(),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("spacemono".into()),
+        vec!["spacemono".into()],
     );
     fonts
         .families
@@ -215,7 +223,7 @@ pub struct Databend {
     status: String,
     status_until: Instant,
     processors: Vec<Processor>,
-    fx: fx_list::FxList,
+    strip: strip::Strip,
     slicing: bool,
     kit: bool,
     raw: Option<RawImport>,
@@ -296,7 +304,7 @@ impl Databend {
                 .unwrap_or("Ready".into()),
             status_until: Instant::now() + Duration::from_secs(20),
             processors: catalog::processors(),
-            fx: Default::default(),
+            strip: Default::default(),
             slicing: false,
             kit: false,
             raw: None,
@@ -382,15 +390,9 @@ impl Databend {
         self.status = s.into();
         self.status_until = Instant::now() + Duration::from_secs(4);
     }
-    /// Something is open over the canvas.
+    /// Something is open over the canvas. The strip's processor is not: it sits below.
     fn dialog(&self) -> bool {
-        self.modal.is_some()
-            || self.fx.open
-            || self.slicing
-            || self.kit
-            || self.raw.is_some()
-            || self.browser
-            || self.clear_confirm
+        self.slicing || self.kit || self.raw.is_some() || self.browser || self.clear_confirm
     }
     fn busy(&self) -> bool {
         self.pending.is_some()
@@ -747,7 +749,7 @@ impl Databend {
             )
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
-                let logo = Rect::from_min_size(rect.min, Vec2::new(155.0, 32.0));
+                let logo = Rect::from_min_size(rect.min, Vec2::new(100.0, 32.0));
                 let p = ui.painter();
                 p.text(
                     logo.left_center(),
@@ -800,22 +802,139 @@ impl Databend {
                         ui.close_menu();
                     }
                 });
-                let center_width = if self.editor.track.slices {
-                    825.0
-                } else {
-                    650.0
-                };
-                let start = rect.center().x - center_width / 2.0;
-                let controls = Rect::from_min_size(
-                    Pos2::new(start.max(logo.right() + 16.0), rect.top()),
-                    Vec2::new(center_width, 32.0),
+                // The SpaceKidLabs logo after a hairline, in grey ink (logo A, 2026-12-14).
+                let cy = rect.center().y;
+                p.vline(
+                    logo.right() + 16.0,
+                    (cy - 12.0)..=(cy + 12.0),
+                    Stroke::new(1.0, BORDER),
                 );
-                ui.scope_builder(egui::UiBuilder::new().max_rect(controls), |ui| {
-                    if self.busy() || self.dialog() {
+                let lab = Rect::from_min_size(
+                    Pos2::new(logo.right() + 32.0, cy - 12.0),
+                    Vec2::new(96.0, 24.0),
+                );
+                spacekidlabs(ui.painter(), lab.min);
+                if ui
+                    .interact(lab, ui.id().with("spacekidlabs"), Sense::click())
+                    .on_hover_text("spacekidlabs.com")
+                    .clicked()
+                {
+                    ctx.open_url(egui::OpenUrl::new_tab("https://spacekidlabs.com"));
+                }
+                let disabled = self.busy() || self.dialog();
+                // Edit | Slices | Export tabs.
+                let mut x = lab.right() + 24.0;
+                let slices = self.editor.track.slices;
+                for (name, on) in [("EDIT", !slices), ("SLICES", slices), ("EXPORT", false)] {
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(name.into(), FontId::monospace(11.0), TEXT);
+                    let tab = Rect::from_min_size(
+                        Pos2::new(x, rect.top() - 12.0),
+                        Vec2::new(galley.size().x, 56.0),
+                    );
+                    x = tab.right() + 22.0;
+                    let response = ui.interact(tab, ui.id().with(name), Sense::click());
+                    let color = if on {
+                        AMBER
+                    } else if response.hovered() && !disabled {
+                        TEXT
+                    } else {
+                        MUTED
+                    };
+                    ui.painter().text(
+                        tab.left_center(),
+                        Align2::LEFT_CENTER,
+                        name,
+                        FontId::monospace(11.0),
+                        color,
+                    );
+                    if on {
+                        ui.painter().rect_filled(
+                            Rect::from_min_max(
+                                Pos2::new(tab.left(), tab.bottom() - 2.0),
+                                tab.right_bottom(),
+                            ),
+                            0,
+                            AMBER,
+                        );
+                    }
+                    if disabled {
+                        continue;
+                    }
+                    let response = match name {
+                        "EDIT" => response.on_hover_text("Edit the sound (T toggles slices)"),
+                        "SLICES" => response.on_hover_text("Slice at the transients (T)"),
+                        _ => response.on_hover_text("Export a WAV or a slice kit"),
+                    };
+                    if response.clicked() && name != "EXPORT" && on != (name == "EDIT") {
+                        self.toggle_slices(ctx);
+                    }
+                    if name == "EXPORT" {
+                        let id = ui.id().with("export-menu");
+                        if response.clicked() {
+                            ui.memory_mut(|m| m.toggle_popup(id));
+                        }
+                        egui::popup_below_widget(
+                            ui,
+                            id,
+                            &response,
+                            egui::PopupCloseBehavior::CloseOnClick,
+                            |ui| {
+                                ui.set_min_width(170.0);
+                                if button(ui, "Export WAV   ⌘S").clicked() {
+                                    self.export(ctx);
+                                }
+                                if button(ui, "Export Slice Kit").clicked() {
+                                    self.open_kit();
+                                }
+                            },
+                        );
+                    }
+                }
+                // The slice threshold and Grid, while slicing.
+                let extras = Rect::from_min_max(
+                    Pos2::new(x, rect.top()),
+                    Pos2::new(x + 150.0, rect.top() + 32.0),
+                );
+                if slices {
+                    x = extras.right() + 12.0;
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(extras), |ui| {
+                        if disabled {
+                            ui.disable();
+                        }
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().slider_width = 75.0;
+                            let r = ui
+                                .add(
+                                    egui::Slider::new(&mut self.editor.threshold, 0.01..=0.5)
+                                        .step_by(0.01)
+                                        .show_value(false),
+                                )
+                                .on_hover_text("Detect again at this threshold. Hand edits stay.");
+                            if r.drag_stopped() || r.changed() && !r.dragged() {
+                                self.detect(ctx);
+                            }
+                            if button(ui, "Grid")
+                                .on_hover_text("Slice to a grid, detect again or start over")
+                                .clicked()
+                            {
+                                self.slicing = true;
+                            }
+                        });
+                    });
+                }
+                // Play, Stop and where the playhead is.
+                let transport = Rect::from_min_size(
+                    Pos2::new((rect.center().x - 110.0).max(x + 8.0), rect.top()),
+                    Vec2::new(230.0, 32.0),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(transport), |ui| {
+                    if disabled {
                         ui.disable();
                     }
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.horizontal_centered(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         if icon_button(
                             ui,
                             if self.playing() { "pause" } else { "play" },
@@ -837,68 +956,35 @@ impl Databend {
                                 .map_or(0, |r| r.start);
                             self.status("Stopped");
                         }
-                        ui.add_space(12.0);
-                        if button(ui, "FX")
-                            .on_hover_text("Toggle Processors (P)")
-                            .clicked()
-                        {
-                            self.fx.toggle();
+                        ui.add_space(8.0);
+                        let sr = self.editor.sample_rate().max(1);
+                        ui.label(
+                            RichText::new(clock(self.playhead, sr))
+                                .monospace()
+                                .size(15.0),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "/ {}",
+                                clock(self.editor.track.state.audio.len(), sr)
+                            ))
+                            .monospace()
+                            .size(10.5)
+                            .color(MUTED.gamma_multiply(0.7)),
+                        );
+                    });
+                });
+                // Edits and files on the right, the status before them.
+                let tools = Rect::from_min_max(
+                    Pos2::new(transport.right() + 12.0, rect.top()),
+                    Pos2::new(rect.right(), rect.top() + 32.0),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(tools), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if disabled {
+                            ui.disable();
                         }
-                        if button(ui, "✂ Slices")
-                            .on_hover_text("Toggle Transient Slices (T)")
-                            .clicked()
-                        {
-                            self.toggle_slices(ctx);
-                        }
-                        if self.editor.track.slices {
-                            ui.spacing_mut().slider_width = 75.0;
-                            let r = ui
-                                .add(
-                                    egui::Slider::new(&mut self.editor.threshold, 0.01..=0.5)
-                                        .step_by(0.01)
-                                        .show_value(false),
-                                )
-                                .on_hover_text("Detect again at this threshold. Hand edits stay.");
-                            if r.drag_stopped() || r.changed() && !r.dragged() {
-                                self.detect(ctx);
-                            }
-                            if button(ui, "Grid")
-                                .on_hover_text("Slice to a grid, detect again or start over")
-                                .clicked()
-                            {
-                                self.slicing = true;
-                            }
-                        }
-                        if button(ui, "Export")
-                            .on_hover_text("Export as WAV (Cmd+S)")
-                            .clicked()
-                        {
-                            self.export(ctx);
-                        }
-                        let drag = ui
-                            .add(
-                                egui::Button::new("Drag")
-                                    .sense(Sense::click_and_drag())
-                                    .min_size(Vec2::new(0.0, 30.0)),
-                            )
-                            .on_hover_text("Drag to DAW");
-                        if drag.drag_started() {
-                            self.start_drag(frame);
-                        }
-                        ui.add_space(12.0);
-                        if icon_button(ui, "folder", "Load Audio File", false).clicked() {
-                            self.open_file(ctx);
-                        }
-                        if icon_button(ui, "clear", "Clear Track", false).clicked()
-                            && !self.editor.track.state.audio.is_empty()
-                        {
-                            self.clear_confirm = true;
-                        }
-                        if icon_button(ui, "copy", "Duplicate Selection (Cmd+D)", false).clicked() {
-                            self.stop();
-                            self.editor.track.duplicate();
-                            self.dirty = true;
-                        }
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         if icon_button(ui, "delete", "Delete Selection (Backspace)", false)
                             .clicked()
                         {
@@ -906,40 +992,53 @@ impl Databend {
                             self.editor.track.delete();
                             self.dirty = true;
                         }
-                        ui.add_space(12.0);
-                        if icon_button(ui, "undo", "Undo (Cmd+Z)", false).clicked() {
+                        if icon_button(ui, "copy", "Duplicate Selection (Cmd+D)", false).clicked() {
                             self.stop();
-                            self.editor.track.undo();
+                            self.editor.track.duplicate();
                             self.dirty = true;
                         }
+                        if icon_button(ui, "clear", "Clear Track", false).clicked()
+                            && !self.editor.track.state.audio.is_empty()
+                        {
+                            self.clear_confirm = true;
+                        }
+                        if icon_button(ui, "folder", "Load Audio File (Cmd+O)", false).clicked() {
+                            self.open_file(ctx);
+                        }
+                        let drag = ui
+                            .add(
+                                egui::Button::new(RichText::new("Drag").size(12.5))
+                                    .sense(Sense::click_and_drag())
+                                    .min_size(Vec2::new(0.0, 30.0)),
+                            )
+                            .on_hover_text("Drag to DAW");
+                        if drag.drag_started() {
+                            self.start_drag(frame);
+                        }
+                        ui.add_space(10.0);
                         if icon_button(ui, "redo", "Redo (Cmd+Y)", false).clicked() {
                             self.stop();
                             self.editor.track.redo();
                             self.dirty = true;
                         }
+                        if icon_button(ui, "undo", "Undo (Cmd+Z)", false).clicked() {
+                            self.stop();
+                            self.editor.track.undo();
+                            self.dirty = true;
+                        }
+                        ui.add_space(12.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.status.to_uppercase())
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(MUTED),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&self.status);
                     });
                 });
-                let available = rect.right() - controls.right() - 12.0;
-                if available > 85.0 {
-                    let status = Rect::from_min_max(
-                        Pos2::new(controls.right() + 12.0, rect.top()),
-                        rect.right_bottom(),
-                    );
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(status), |ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(self.status.to_uppercase())
-                                        .monospace()
-                                        .size(11.0),
-                                )
-                                .truncate(),
-                            )
-                            .on_hover_text(&self.status);
-                            ui.label(RichText::new("STATUS:").monospace().size(11.0).color(MUTED));
-                        });
-                    });
-                }
             });
     }
     fn start_drag(&mut self, frame: Option<&eframe::Frame>) {
@@ -1010,10 +1109,15 @@ impl Databend {
             }
         });
         if action == Some("escape") {
-            if self.modal.is_some() {
+            if self.modal.is_some()
+                && !self.slicing
+                && !self.kit
+                && self.raw.is_none()
+                && !self.browser
+            {
+                self.strip.picked = None;
                 self.cancel_modal();
             } else {
-                self.fx.open = false;
                 self.slicing = false;
                 self.kit = false;
                 self.raw = None;
@@ -1027,18 +1131,19 @@ impl Databend {
             self.switch_dry();
             return;
         }
-        if self.modal.is_some() && action == Some("play") {
-            if let Some(modal) = &mut self.modal {
-                modal.effect.stop();
-            }
+        if action == Some("play")
+            && let Some(modal) = &mut self.modal
+            && modal.effect.enabled()
+        {
+            modal.effect.stop();
             self.stop();
-            self.status("Audition stopped");
+            self.status("Stopped listening");
             return;
         }
         if self.busy() || self.clear_confirm {
             return;
         }
-        if self.modal.is_some() || self.browser || self.slicing || self.kit || self.raw.is_some() {
+        if self.browser || self.slicing || self.kit || self.raw.is_some() {
             if action == Some("play") {
                 self.stop();
             }
@@ -1046,7 +1151,7 @@ impl Databend {
         }
         match action {
             Some("play") => self.play(),
-            Some("fx") => self.fx.toggle(),
+            Some("fx") => self.strip.focus = true,
             Some("load") => self.open_file(ctx),
             Some("raw") => self.pick_raw(ctx),
             Some("export") => self.export(ctx),
@@ -1666,7 +1771,10 @@ impl Databend {
         let count = t.state.markers.len() - 1;
         let busy = self.busy();
         egui::Area::new(egui::Id::new("slice-toolbar"))
-            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -76.0))
+            .anchor(
+                Align2::CENTER_BOTTOM,
+                Vec2::new(0.0, -(strip::HEIGHT + 76.0)),
+            )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::new()
@@ -1808,7 +1916,7 @@ impl Databend {
         } else if self.busy() {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
-        if !self.busy() && self.modal.is_none() {
+        if !self.busy() {
             let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
             if let Some(path) = dropped {
                 self.open_path(path, ctx);
@@ -1818,17 +1926,16 @@ impl Databend {
         crate::window_chrome::show(ctx, &self.editor.track.state.name);
         self.header(ctx, frame);
         self.minimap(ctx);
+        self.strip(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG))
             .show(ctx, |ui| {
                 self.canvas(ui, ctx);
             });
         self.slice_toolbar(ctx, frame);
-        self.fx_list(ctx);
         self.slicing(ctx);
         self.kit_dialog(ctx);
         self.raw_dialog(ctx);
-        self.effect_dialog(ctx);
         self.browser(ctx);
         if self.clear_confirm {
             shade(ctx, "confirmshade");
@@ -1858,7 +1965,10 @@ impl Databend {
         }
         if self.busy() {
             egui::Area::new(egui::Id::new("progress"))
-                .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -110.0))
+                .anchor(
+                    Align2::CENTER_BOTTOM,
+                    Vec2::new(0.0, -(strip::HEIGHT + 110.0)),
+                )
                 .order(egui::Order::Tooltip)
                 .show(ctx, |ui| {
                     egui::Frame::new()
@@ -1885,6 +1995,35 @@ impl Databend {
             self.status = "Ready".into();
         }
     }
+}
+/// m:ss.mmm
+fn clock(samples: usize, rate: u32) -> String {
+    let ms = samples as u64 * 1000 / rate as u64;
+    format!("{}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+}
+/// The SpaceKidLabs logo, 24 px high: the 3:2 Lissajous mark, SPACEKID over spaced-out LABS.
+fn spacekidlabs(p: &egui::Painter, at: Pos2) {
+    let ink = MUTED;
+    let points: Vec<Pos2> = (0..=240)
+        .map(|i| {
+            let t = i as f32 / 240.0 * std::f32::consts::TAU;
+            at + Vec2::new(
+                12.0 + 9.0 * (3.0 * t + std::f32::consts::FRAC_PI_2).sin(),
+                12.0 + 9.0 * (2.0 * t).sin(),
+            )
+        })
+        .collect();
+    p.add(egui::Shape::line(points, Stroke::new(1.0, ink)));
+    let font = |size| FontId::new(size, egui::FontFamily::Name("spacemono".into()));
+    let spaced = |text: &str, pos: Pos2, size: f32, gap: f32| {
+        let mut x = pos.x;
+        for c in text.chars() {
+            let r = p.text(Pos2::new(x, pos.y), Align2::LEFT_CENTER, c, font(size), ink);
+            x = r.right() + gap;
+        }
+    };
+    spaced("SPACEKID", at + Vec2::new(30.0, 8.0), 10.5, 1.0);
+    spaced("LABS", at + Vec2::new(30.0, 18.5), 5.5, 6.0);
 }
 fn shade(ctx: &egui::Context, id: &str) {
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new(id)));

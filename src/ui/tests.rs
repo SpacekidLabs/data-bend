@@ -140,9 +140,13 @@ impl App {
         }
         self.frames(2);
     }
+    /// Finds a processor with the strip's search and opens it.
     fn open_effect(&mut self, label: &str) {
         self.key(Key::P);
-        self.click(label);
+        self.write(label);
+        self.key(Key::Enter);
+        self.app.strip.query.clear();
+        self.frames(2);
     }
 }
 fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
@@ -168,9 +172,9 @@ fn random_changes_every_control_but_the_locked_ones() {
     for key in ["mode", "shift", "mix"] {
         assert_ne!(before[key], after[key], "{key}");
     }
-    // The first lock belongs to the first control, the menu.
-    let lock = a.texts().iter().find(|t| t.0 == "Lock").unwrap().1;
-    a.click_at(lock.center());
+    // Clicking a control's name locks it.
+    a.click("EQUATION MODE");
+    assert!(a.find("EQUATION MODE ·L").is_some());
     let mut last = after.clone();
     for _ in 0..5 {
         a.click("Random");
@@ -194,9 +198,8 @@ fn a_switches_between_dry_and_processed_in_the_dialog_only() {
     a.open_effect("BitCrush");
     a.key(Key::A);
     assert!(a.app.modal.as_ref().unwrap().dry);
-    a.click("Dry");
+    a.click("Bent");
     assert!(!a.app.modal.as_ref().unwrap().dry);
-    assert!(a.find("Processed").is_some());
     a.key(Key::Escape);
     a.settle();
     assert!(a.app.modal.is_none());
@@ -206,52 +209,63 @@ fn a_processor_is_found_with_p_and_a_few_letters() {
     let mut a = App::with_sound("search");
     a.key(Key::P);
     a.write("kar");
-    assert!(a.find("Found").is_some());
+    assert!(a.find("FOUND · 1").is_some());
     assert!(a.find("BitCrush").is_none());
     a.key(Key::Enter);
     assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "karplus");
-    // Cancel goes back to the list, Escape closes it.
-    a.key(Key::Escape);
-    assert!(a.app.modal.is_none() && a.app.fx.open);
-    a.key(Key::Escape);
-    assert!(!a.app.fx.open);
-    // Letters that are shortcuts elsewhere are just typed, and the arrows choose.
+    // The waveform stays usable while a processor is open.
+    assert!(!a.app.dialog());
+    // Letters that are shortcuts elsewhere are just typed.
     a.key(Key::P);
+    a.app.strip.query.clear();
     a.write("granular t");
     a.key(Key::Enter);
     assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "granStretch");
+    // Escape closes it, and it stays closed.
     a.key(Key::Escape);
-    a.key(Key::Escape);
-    a.key(Key::P);
-    a.key(Key::ArrowDown);
-    a.key(Key::ArrowRight);
-    a.key(Key::Enter);
-    assert_eq!(
-        a.app.modal.as_ref().unwrap().processor.label,
-        "Bytebeat Shaper"
-    );
+    a.frames(3);
+    assert!(a.app.modal.is_none());
+}
+#[test]
+fn the_picked_processor_stays_open_after_bend_and_undo() {
+    let mut a = App::with_sound("stays");
+    a.app.editor.track.state.selection = Some(1000..20000);
+    a.click("Fold");
+    a.click("Bend");
+    a.settle();
+    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "fold");
+    let bent = a.app.editor.track.state.audio.clone();
+    a.key_with(Key::Z, Modifiers::COMMAND);
+    a.frames(2);
+    let modal = a.app.modal.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        modal.effect.source(),
+        &a.app.editor.track.state.audio
+    ));
+    assert_ne!(a.app.editor.track.state.audio, bent);
 }
 #[test]
 fn favourites_and_recents_come_first_and_are_remembered() {
     let mut a = App::with_sound("favourites");
-    a.key(Key::P);
-    let tile = a.find("Ring Mod").unwrap();
+    a.click("Time");
+    let text = a.find("Ring Mod").unwrap();
     // The star is at the right end of the tile.
-    a.click_at(Pos2::new(tile.center().x + 68.0, tile.center().y));
+    a.click_at(Pos2::new(text.right() + 9.0, text.center().y));
     assert_eq!(a.app.settings.favourites, ["ring"]);
     assert!(a.app.modal.is_none());
+    a.click("Degrade");
     a.click("Fold");
-    a.click("Commit");
+    a.click("Bend");
     a.settle();
     assert_eq!(a.app.settings.recent, ["fold"]);
     let dir = a.app.data_dir.clone();
     let mut again = a.relaunch();
-    again.key(Key::P);
-    let y = |a: &App, text: &str| a.find(text).unwrap().top();
-    assert!(y(&again, "Favourites") < y(&again, "Recent"));
-    assert!(y(&again, "Recent") < y(&again, "Degradation & Distortion"));
-    again.key(Key::Enter);
+    again.click("★ Favourites");
+    again.click("Ring Mod");
     assert_eq!(again.app.modal.as_ref().unwrap().processor.id, "ring");
+    again.click("Recent");
+    let all: Vec<_> = again.texts().into_iter().map(|t| t.0).collect();
+    assert!(again.find("Fold").is_some(), "{all:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 #[test]
@@ -321,7 +335,7 @@ fn every_slice_is_processed_from_the_toolbar() {
     a.click("Each Slice");
     assert!(a.find("8 slices, 1 locked").is_some());
     a.click("Reroll");
-    a.click("Commit");
+    a.click("Bend");
     a.settle();
     let state = &a.app.editor.track.state;
     assert_ne!(state.audio, before);
@@ -340,8 +354,12 @@ fn a_chain_is_rolled_partly_rerolled_and_committed_as_one_step() {
     let chain = |a: &App| a.app.modal.as_ref().unwrap().chain.clone();
     let first = chain(&a);
     assert_eq!(first.len(), 3);
+    let all: Vec<_> = a.texts().into_iter().map(|t| t.0).collect();
     for step in &first {
-        assert!(a.texts().iter().any(|t| t.0.ends_with(&step.describe().0)));
+        assert!(
+            a.texts().iter().any(|t| t.0.ends_with(&step.describe().0)),
+            "{all:?}"
+        );
     }
     // The first Reroll button belongs to the first step.
     let reroll = a.texts().into_iter().find(|t| t.0 == "Reroll").unwrap().1;
@@ -360,7 +378,7 @@ fn a_chain_is_rolled_partly_rerolled_and_committed_as_one_step() {
     };
     a.app.modal.as_mut().unwrap().chain = vec![step("reverse"), step("fold"), step("reverse")];
     a.frames(2);
-    a.click("Commit");
+    a.click("Bend");
     a.settle();
     let track = &a.app.editor.track;
     assert_eq!(track.history.len(), steps + 1);

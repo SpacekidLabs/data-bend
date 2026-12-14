@@ -358,6 +358,10 @@ impl EffectSession {
         let end = r.range.end.min(r.source.len());
         Arc::new(r.source.slice(r.range.start.min(end)..end))
     }
+    /// The track audio the session was opened on.
+    pub fn source(&self) -> &Arc<Sound> {
+        &self.request.source
+    }
     pub fn commit_request(&self) -> RenderRequest {
         self.request.clone()
     }

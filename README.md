@@ -52,23 +52,23 @@ The original fonts, palette, toolbar, waveform envelopes, processor names, param
 
 Any file can be opened as sound: drop an image, a PDF or an app, or choose Open Any File (Cmd+Shift+O, or the context menus). Pick the bit depth, sign, byte order, rate and channels with a preview. The file is only read, up to its first 64 MB.
 
-Stereo files stay stereo (a file with more channels gives its first two) and mono files mono. Processors run on each channel. Linked channels share the random seed, the slice points and the loudness match; untick Link Channels in the effect dialog or the logo's context menu to process them independently. Export is 16-bit WAV.
+Stereo files stay stereo (a file with more channels gives its first two) and mono files mono. Processors run on each channel. Linked channels share the random seed, the slice points and the loudness match; untick Link L/R in the strip or Link Channels in the logo's context menu to process them independently. Export is 16-bit WAV.
 
 A file keeps its own sample rate (8 to 384 kHz) through editing and export; only playback converts to the output device's rate. Rates outside that range are converted to a multiple or fraction with a band-limited filter.
 
-P opens the FX list. Type a few letters and press Enter, or move with the arrow keys; the star on an entry makes it a favourite. Favourites and the last eight processors used are at the top.
+The strip under the waveform holds the processors: the families on the left (Degrade, Time, Spectral, Wavelet, Favourites and the last eight used), the processors of one family in the middle, and the open processor's settings on the right. The waveform stays in view and selectable while a processor is open, and it stays open after Bend, so you can bend again or move the selection. P puts the cursor in Search: type a few letters and press Enter. The star on a processor makes it a favourite. Escape closes the processor.
 
 T shows the slices, and detects them the first time. Double-click adds a marker, or removes the one under the pointer; drag moves it; M puts one at the playhead. Split and Merge in the slice toolbar work on the selected slice. Grid slices to equal parts or to beats at a tempo. Changing the threshold detects again around the markers you placed, moved or removed, and can be undone.
 
-Random Chain (C, or in the FX list) puts up to eight random processors in a row on the selection. It shows each step with its settings; reroll one or all, audition, and commit the chain as one undo step.
+Random Chain (C, or Chain in the strip) puts up to eight random processors in a row on the selection. It shows each step with its settings; reroll one or all, audition, and commit the chain as one undo step.
 
-With slices showing, an effect can be applied to each slice by itself: the same settings, random settings per slice, or a random processor per slice (Each Slice in the slice toolbar). Markers follow changes in length, L locks a slice out, Audition plays the whole result, and it is one undo step. A slice a processor can't work on stays as it is.
+With slices showing, an effect can be applied to each slice by itself: the same settings, random settings per slice, or a random processor per slice (Each Slice in the slice toolbar). Markers follow changes in length, L locks a slice out, Listen plays the whole result, and it is one undo step. A slice a processor can't work on stays as it is.
 
 Export Slice Kit, in the logo's and the waveform's context menu, writes each slice to its own WAV. It can name the files and a folder (`{name}`, `{n}`), trim silence, fade, normalise and write tags. The settings are remembered, silent slices are left out when trimming, and no file is ever overwritten.
 
-Every effect dialog has Audition. It loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop Audition, Space, Cancel and Escape stop the preview. A (or the Processed button) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Commit uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
+Listen, in the strip, loops the processed selection (or the active loop, or the whole track) and refreshes when you move a slider, change a dropdown or press Random, without touching your edits or undo history. Stop, Space and Escape stop it. A (or Dry | Bent) switches to the dry sound and back while it plays, at matched loudness. If the result has another length, both loop on their own length and a switch lands at the same fraction of the loop. Bend uses the same rendered audio and random seed as the preview. The result is matched to the loudness of the source, raised by at most 12 dB, and limited instead of clipped. Fades, Tape Stop, Mute, Gate, Waveset K-Means and Spectral Rotator keep their own level.
 
-Random picks new settings, menus included, from ranges that work for each processor; Lock next to a control keeps it as it is. Locks are remembered.
+Random picks new settings, menus included, from ranges that work for each processor; clicking a control's name locks it (it turns amber), and Random leaves it as it is. Locks are remembered.
 
 A processed region is blended into its neighbours over 2 ms at each edge. Choose Hard Cuts in the logo's context menu to paste it as it is. Loops fade over the same time into what leads up to the loop start, during playback only.
 

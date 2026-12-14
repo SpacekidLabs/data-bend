@@ -1,10 +1,10 @@
-use super::{Databend, Job, MUTED, TEXT, accent_button, button, controls, seed, shade};
+use super::{AMBER, BG, Databend, Job, MUTED, TEXT, button, controls, seed};
 use crate::{
     audition::{Each, EffectSession, Locked, Slices, Step, Work},
     catalog::{self, Processor},
     editor::Editor,
 };
-use eframe::egui::{self, Align2, RichText, Vec2};
+use eframe::egui::{self, RichText, Vec2};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -113,6 +113,7 @@ impl Databend {
         }
     }
     fn chain_rows(&mut self, ui: &mut egui::Ui, modal: &mut Modal) {
+        ui.spacing_mut().item_spacing.y = 2.0;
         let mut length = modal.chain.len();
         ui.horizontal(|ui| {
             ui.label("Steps");
@@ -123,22 +124,26 @@ impl Databend {
             modal.chain.push(new_step(&self.settings.locked));
         }
         self.change_settings(|s| s.chain.0 = length);
-        ui.add_space(6.0);
+        ui.add_space(2.0);
         for (i, step) in modal.chain.iter_mut().enumerate() {
             let (name, settings) = step.describe();
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{}  {name}", i + 1)).color(TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button(ui, "Reroll").clicked() {
+                    if ui
+                        .add(egui::Button::new(RichText::new("Reroll").size(11.5)))
+                        .clicked()
+                    {
                         *step = new_step(&self.settings.locked);
                     }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&settings).monospace().size(10.0).color(MUTED),
+                        )
+                        .truncate(),
+                    );
                 });
             });
-            ui.add(
-                egui::Label::new(RichText::new(&settings).monospace().size(10.5).color(MUTED))
-                    .wrap(),
-            );
-            ui.add_space(6.0);
         }
     }
     fn scope_row(&self, ui: &mut egui::Ui, modal: &mut Modal) {
@@ -188,108 +193,161 @@ impl Databend {
         }
         ui.add_space(10.0);
     }
-    pub(super) fn effect_dialog(&mut self, ctx: &egui::Context) {
+    /// Keeps the open processor on the track as it is now, and opens the picked one again
+    /// after Bend, Undo or a new file.
+    pub(super) fn keep_open(&mut self) {
+        let audio = self.editor.track.state.audio.clone();
+        if let Some(modal) = &mut self.modal {
+            if !std::sync::Arc::ptr_eq(modal.effect.source(), &audio) {
+                modal.effect = EffectSession::new(
+                    modal.processor.id.clone(),
+                    modal.params.clone(),
+                    audio,
+                    self.editor.track.range(),
+                    self.editor.sample_rate(),
+                    modal.seed,
+                    !self.editor.unlinked,
+                );
+                modal.preview_due = Instant::now();
+            }
+            if modal.chain.is_empty() && modal.scope != Scope::RandomProcessor {
+                self.strip.picked = Some((modal.processor.id.clone(), modal.params.clone()));
+            }
+        } else if !self.busy()
+            && !audio.is_empty()
+            && let Some((id, params)) = self.strip.picked.clone()
+        {
+            self.open_effect(&id);
+            if let Some(modal) = &mut self.modal {
+                modal.params = params.clone();
+                modal.effect.set_params(params);
+            }
+        }
+    }
+    /// The settings column of the strip.
+    pub(super) fn effect_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(mut modal) = self.modal.take() else {
+            let text = if self.editor.track.state.audio.is_empty() {
+                "Load a file, then pick a processor"
+            } else {
+                "Pick a processor to bend the selection"
+            };
+            ui.label(RichText::new(text).color(MUTED));
             return;
         };
-        shade(ctx, "modalshade");
         let mut close = false;
         let mut commit = false;
         let mut switch = false;
         let busy = self.busy();
-        // The buttons stay in view in a small window.
-        let room = (ctx.screen_rect().height() - 400.0).max(120.0);
-        egui::Window::new("Effect")
-            .id(egui::Id::new("processor-modal"))
-            .order(egui::Order::Foreground)
-            .title_bar(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .resizable(false)
-            .fixed_size(Vec2::new(420.0, 0.0))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(24))
-            .show(ctx, |ui| {
-                ui.label(RichText::new(modal.title()).size(18.0).strong().color(TEXT));
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(10.0);
-                let chain = !modal.chain.is_empty();
-                if chain {
-                    egui::ScrollArea::vertical()
-                        .max_height(room)
-                        .min_scrolled_height(room)
-                        .show(ui, |ui| self.chain_rows(ui, &mut modal));
-                } else {
-                    self.scope_row(ui, &mut modal);
-                }
-                let id = modal.processor.id.clone();
-                let mut locked = self.settings.locked.get(&id).cloned().unwrap_or_default();
-                if !chain && modal.scope != Scope::RandomProcessor {
-                    egui::ScrollArea::vertical()
-                        .max_height(room)
-                        .min_scrolled_height(room)
-                        .show(ui, |ui| {
-                            controls::controls(
-                                ui,
-                                &modal.processor,
-                                &mut modal.params,
-                                &mut locked,
-                            );
-                        });
-                }
-                self.change_settings(|s| {
-                    if locked.is_empty() {
-                        s.locked.remove(&id);
-                    } else {
-                        s.locked.insert(id, locked.clone());
+        let rect = ui.max_rect();
+        let body =
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), rect.bottom() - 40.0));
+        let actions =
+            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 30.0), rect.max);
+        let chain = !modal.chain.is_empty();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(modal.title()).size(15.0).strong().color(TEXT));
+                let track = &self.editor.track;
+                let sr = self.editor.sample_rate().max(1) as f64;
+                let on = match (modal.scope, track.selection()) {
+                    _ if chain => "on the selection".to_owned(),
+                    (Scope::Region, Some(r)) => {
+                        format!("on {:.2} – {:.2} s", r.start as f64 / sr, r.end as f64 / sr)
                     }
-                });
-                if self.editor.track.state.audio.is_stereo() {
-                    let mut linked = !self.editor.unlinked;
-                    let changed = ui
-                        .checkbox(&mut linked, "Link Channels")
-                        .on_hover_text("Same random seed and slice points left and right")
-                        .changed();
-                    if changed {
-                        self.editor.unlinked = !linked;
-                        self.dirty = true;
-                        if modal.effect.set_linked(linked) {
-                            modal.preview_due = Instant::now();
-                        }
-                    }
-                    ui.add_space(6.0);
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    match modal.scope {
-                        _ if chain => {
-                            if button(ui, "Reroll All").clicked() {
-                                for step in &mut modal.chain {
-                                    *step = new_step(&self.settings.locked);
-                                }
-                            }
-                        }
-                        Scope::RandomSettings | Scope::RandomProcessor => {
-                            if button(ui, "Reroll").clicked() {
-                                modal.seed = seed();
-                            }
-                        }
-                        _ => controls::random(
-                            ui,
-                            &modal.processor,
-                            &mut modal.params,
-                            &locked,
-                            seed(),
-                        ),
-                    }
-                    self.audition_buttons(ui, &mut modal, &mut switch);
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if button(ui, "Cancel").clicked() {
+                    (Scope::Region, None) => "on the whole file".to_owned(),
+                    _ => "on every slice".to_owned(),
+                };
+                ui.label(RichText::new(on).monospace().size(11.0).color(AMBER));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("×").size(14.0).color(MUTED))
+                                .frame(false),
+                        )
+                        .on_hover_text("Close (Esc)")
+                        .clicked()
+                    {
                         close = true;
                     }
+                    if self.editor.track.state.audio.is_stereo() {
+                        let mut linked = !self.editor.unlinked;
+                        let changed = ui
+                            .checkbox(&mut linked, RichText::new("Link L/R").size(11.0))
+                            .on_hover_text("Same random seed and slice points left and right")
+                            .changed();
+                        if changed {
+                            self.editor.unlinked = !linked;
+                            self.dirty = true;
+                            if modal.effect.set_linked(linked) {
+                                modal.preview_due = Instant::now();
+                            }
+                        }
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            let id = modal.processor.id.clone();
+            let mut locked = self.settings.locked.get(&id).cloned().unwrap_or_default();
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    if chain {
+                        self.chain_rows(ui, &mut modal);
+                    } else {
+                        self.scope_row(ui, &mut modal);
+                        if modal.scope != Scope::RandomProcessor {
+                            controls::grid(ui, &modal.processor, &mut modal.params, &mut locked);
+                        }
+                    }
+                });
+            self.change_settings(|s| {
+                if locked.is_empty() {
+                    s.locked.remove(&id);
+                } else {
+                    s.locked.insert(id, locked.clone());
+                }
+            });
+        });
+        ui.scope_builder(egui::UiBuilder::new().max_rect(actions), |ui| {
+            ui.horizontal(|ui| {
+                match modal.scope {
+                    _ if chain => {
+                        if button(ui, "Reroll All").clicked() {
+                            for step in &mut modal.chain {
+                                *step = new_step(&self.settings.locked);
+                            }
+                        }
+                    }
+                    Scope::RandomSettings | Scope::RandomProcessor => {
+                        if button(ui, "Reroll").clicked() {
+                            modal.seed = seed();
+                        }
+                    }
+                    _ => {
+                        let locked = self
+                            .settings
+                            .locked
+                            .get(&modal.processor.id)
+                            .cloned()
+                            .unwrap_or_default();
+                        controls::random(ui, &modal.processor, &mut modal.params, &locked, seed());
+                    }
+                }
+                self.audition_buttons(ui, &mut modal, &mut switch);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(!busy, |ui| {
-                        if accent_button(ui, "Commit").clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Bend").color(BG).size(12.5).strong(),
+                                )
+                                .fill(AMBER)
+                                .min_size(Vec2::new(96.0, 30.0)),
+                            )
+                            .on_hover_text("Bend the selection with these settings")
+                            .clicked()
+                        {
                             commit = true;
                         }
                     });
@@ -298,6 +356,7 @@ impl Databend {
                     }
                 });
             });
+        });
         let track = &self.editor.track;
         let range = if modal.scope == Scope::Region {
             track.range()
@@ -322,16 +381,37 @@ impl Databend {
         }
     }
     fn audition_buttons(&mut self, ui: &mut egui::Ui, modal: &mut Modal, switch: &mut bool) {
-        let label = if modal.effect.enabled() {
-            "Stop Audition"
-        } else {
-            "Audition"
-        };
-        if button(ui, label).clicked() {
-            if modal.effect.enabled() {
+        ui.add_space(6.0);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (dry, side) in [(true, "Dry"), (false, "Bent")] {
+                let on = modal.dry == dry;
+                let text = RichText::new(side).size(12.5);
+                let r = ui.add(
+                    egui::Button::new(if on { text.color(BG) } else { text })
+                        .fill(if on {
+                            AMBER
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        })
+                        .corner_radius(0)
+                        .min_size(Vec2::new(0.0, 30.0)),
+                );
+                if r.on_hover_text("Switch between dry and bent (A)").clicked() && !on {
+                    *switch = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        let listening = modal.effect.enabled();
+        if button(ui, if listening { "■ Stop" } else { "▶ Listen" })
+            .on_hover_text("Hear the selection bent, without changing it")
+            .clicked()
+        {
+            if listening {
                 modal.effect.stop();
                 self.stop();
-                self.status("Audition stopped");
+                self.status("Stopped listening");
             } else if self.audio.is_none() {
                 self.status("No audio output device");
             } else {
@@ -340,15 +420,9 @@ impl Databend {
                 modal.preview_due = Instant::now();
             }
         }
-        let side = if modal.dry { "Dry" } else { "Processed" };
-        *switch = ui
-            .selectable_label(modal.dry, side)
-            .on_hover_text("Switch between dry and processed (A)")
-            .clicked();
     }
     fn commit(&mut self, modal: Modal, ctx: &egui::Context) {
         self.stop();
-        self.fx.open = false;
         if modal.chain.is_empty() && modal.scope != Scope::RandomProcessor {
             self.change_settings(|s| s.used(&modal.processor.id));
         }
