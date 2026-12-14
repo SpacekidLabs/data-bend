@@ -110,3 +110,21 @@ fn a_b_plays_the_dry_sound_as_loud_as_the_processed_one() {
     assert!(gain * 0.9 <= 1.0001, "{gain}");
     assert_eq!(dsp::level::ab_gain(&sound(0.0), &sound(0.5)), 1.0);
 }
+#[test]
+fn every_processor_leaves_silence_silent() {
+    // Known to add sound to silence until data-bend#44 (and #42 for μ-Law) is fixed.
+    let known = ["muLaw", "fold", "cheby", "chaosMap", "entropyGlitch"];
+    let silence = vec![0.0f32; 24000];
+    let mut loud = vec![];
+    for p in databend::catalog::processors() {
+        // An error leaves the sound as it was, which is silent too.
+        let Ok(out) = dsp::process(&p.id, &silence, 48000, &p.defaults(), 7) else {
+            continue;
+        };
+        let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        if peak > 0.0 && !known.contains(&p.id.as_str()) {
+            loud.push(format!("{} {peak}", p.id));
+        }
+    }
+    assert!(loud.is_empty(), "{loud:?}");
+}

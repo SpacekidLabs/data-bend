@@ -1,6 +1,6 @@
 # DATABEND
 
-DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 39 processors, and export WAV.
+DATABEND is an experimental audio editor for glitching, slicing and wave-style processing. Load a file, work with transient slices and loop regions, run it through any of 51 processors, and export WAV.
 
 Watch and listen: [DATABEND mangling a drum loop](https://www.youtube.com/watch?v=CnXfKw57WOM).
 
@@ -95,6 +95,8 @@ Only the named fixtures are rewritten, one file per processor. A new processor n
 - The spectral processors (Spectral Freeze, Blur and Gate, Partial Swap) share one STFT (`src/dsp/stft.rs`) that gives the input back when nothing is changed. Block Smear, which used to be called Spectral Smear, works on blocks of samples.
 - DSP uses f64 arithmetic and f32 storage. Wavelet coefficients are the original's. Export rounds to 16 bit, so a 16-bit file that isn't edited comes out bit for bit.
 - Randomized effects stay random; a seeded generator makes tests reproducible.
+- Beat Roll, Tape Echo and Ping-Pong have a Tempo (BPM) control: DATABEND doesn't know a loop's tempo, so set it to the file's. Ping-Pong and Doppler work on both channels at once and move the sound between them; a mono file stays mono.
+- Every processor is checked on digital silence (`tests/level.rs`); the few that still add sound to it are listed there (#44).
 
 ## DATABEND online (`web/`)
 

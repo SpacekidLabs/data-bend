@@ -164,6 +164,50 @@ pub fn process(id: &str, r: &[f32], p: &Value, rng: &mut Random) -> Vec<f32> {
                 }
             }
         }
+        "waveletHold" => {
+            // From the finest level down: each block repeats its first value, sign
+            // alternating, and the blocks halve on every coarser level.
+            let hold = n(p, "hold").max(2.0) as usize;
+            for (depth, b) in c
+                .iter_mut()
+                .skip(1)
+                .rev()
+                .take(n(p, "levels") as usize)
+                .enumerate()
+            {
+                let block = (hold >> depth).max(2);
+                for start in (0..b.len()).step_by(block) {
+                    let v = b[start];
+                    for i in start..(start + block).min(b.len()) {
+                        b[i] = if (i - start) % 2 == 0 { v } else { -v };
+                    }
+                }
+            }
+        }
+        "waveletSign" => {
+            // Detail becomes its sign at the local level; what is quiet goes.
+            let window = n(p, "window").max(2.0) as usize;
+            for b in c.iter_mut().skip(1).rev().take(n(p, "levels") as usize) {
+                let src = b.clone();
+                for start in (0..src.len()).step_by(window) {
+                    let end = (start + window).min(src.len());
+                    let level = (src[start..end]
+                        .iter()
+                        .map(|&v| (v as f64).powi(2))
+                        .sum::<f64>()
+                        / (end - start) as f64)
+                        .sqrt();
+                    for i in start..end {
+                        let v = src[i] as f64;
+                        b[i] = if v.abs() < level * n(p, "floor") {
+                            0.0
+                        } else {
+                            (v.signum() * level) as f32
+                        };
+                    }
+                }
+            }
+        }
         "entropyGlitch" => {
             for b in c.iter_mut().skip(1) {
                 for x in b {

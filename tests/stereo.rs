@@ -51,6 +51,10 @@ fn a_centred_sound_stays_centred_through_every_processor() {
     let mono = tone(16384);
     let stereo = Sound::new(vec![mono.clone(), mono.clone()]);
     for (id, params) in processors() {
+        // Ping-Pong and Doppler move the sound between the sides; that is what they do.
+        if ["pingPong", "doppler"].contains(&id.as_str()) {
+            continue;
+        }
         let out = render(&id, &params, &stereo, true);
         assert!(out.is_stereo(), "{id}");
         assert_eq!(out.channel(0), out.channel(1), "{id}");
@@ -84,6 +88,11 @@ fn an_off_centre_sound_keeps_its_balance_where_the_processor_only_moves_or_scale
             "entropyGlitch",
             "destroy",
             "gate",
+            "slewRubber",
+            "jpegSpectrogram",
+            // These move the sound between the sides.
+            "pingPong",
+            "doppler",
         ];
         if by_level.contains(&id.as_str()) {
             continue;

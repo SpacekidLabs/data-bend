@@ -1,8 +1,10 @@
 //! f64 arithmetic with f32 storage.
 mod clustering;
 mod destroy;
+mod frames;
 pub mod level;
 pub mod rate;
+mod space;
 pub mod stft;
 mod transients;
 mod wavelet;
@@ -43,6 +45,38 @@ fn s<'a>(p: &'a Value, k: &str) -> &'a str {
 fn sample(r: &[f32], i: usize) -> f64 {
     r.get(i).copied().unwrap_or(0.0) as f64
 }
+/// A note length in beats: "1/16" is a quarter of a beat.
+fn note(name: &str) -> f64 {
+    match name {
+        "1/32" => 0.125,
+        "1/16" => 0.25,
+        "1/8" => 0.5,
+        "3/16" => 0.75,
+        "3/8" => 1.5,
+        "1/2" => 2.0,
+        _ => 1.0,
+    }
+}
+/// The frequency of a note name (C to B) in an octave, A4 = 440 Hz.
+fn note_hz(name: &str, octave: f64) -> f64 {
+    const NAMES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
+    let class = NAMES.iter().position(|n| *n == name).unwrap_or(9) as f64;
+    440.0 * 2f64.powf((12.0 * (octave + 1.0) + class - 69.0) / 12.0)
+}
+/// `x` between samples, silent outside it.
+fn read(x: &[f64], pos: f64) -> f64 {
+    if pos < 0.0 {
+        return 0.0;
+    }
+    let a = pos.floor() as usize;
+    match (x.get(a), x.get(a + 1)) {
+        (Some(&u), Some(&v)) => u + (v - u) * (pos - a as f64),
+        (Some(&u), None) => u,
+        _ => 0.0,
+    }
+}
 fn add(out: &mut f32, x: f64) {
     *out = (*out as f64 + x) as f32;
 }
@@ -73,6 +107,16 @@ pub fn process_sound(
     seed: u32,
     linked: bool,
 ) -> Result<Sound, String> {
+    if space::IDS.contains(&id) && sound.is_stereo() {
+        for r in sound.channels() {
+            check(id, r, sr, p)?;
+        }
+        if sound.is_empty() {
+            return Ok(sound.clone());
+        }
+        let channels: Vec<&[f32]> = sound.channels().iter().map(Vec::as_slice).collect();
+        return finite(Sound::new(space::process(id, &channels, sr as f64, p)));
+    }
     let guide = sound.guide();
     let mut out = vec![];
     for (i, r) in sound.channels().iter().enumerate() {
@@ -92,15 +136,7 @@ fn channel(
     p: &Value,
     seed: u32,
 ) -> Result<Vec<f32>, String> {
-    if !rate::RATES.contains(&sr) {
-        return Err("Unsupported sample rate".into());
-    }
-    if r.iter().any(|x| !x.is_finite()) {
-        return Err("Audio contains non-finite samples".into());
-    }
-    if let Some(def) = crate::catalog::all().iter().find(|x| x.id == id) {
-        def.validate(p)?;
-    }
+    check(id, r, sr, p)?;
     if r.is_empty() {
         return Ok(vec![]);
     }
@@ -110,6 +146,24 @@ fn channel(
         return Err("Processor produced non-finite audio".into());
     }
     Ok(out)
+}
+fn check(id: &str, r: &[f32], sr: u32, p: &Value) -> Result<(), String> {
+    if !rate::RATES.contains(&sr) {
+        return Err("Unsupported sample rate".into());
+    }
+    if r.iter().any(|x| !x.is_finite()) {
+        return Err("Audio contains non-finite samples".into());
+    }
+    if let Some(def) = crate::catalog::all().iter().find(|x| x.id == id) {
+        def.validate(p)?;
+    }
+    Ok(())
+}
+fn finite(sound: Sound) -> Result<Sound, String> {
+    if sound.iter().any(|x| !x.is_finite()) {
+        return Err("Processor produced non-finite audio".into());
+    }
+    Ok(sound)
 }
 /// `guide` is where slice points are found; it is as long as `r`.
 fn raw(
@@ -141,9 +195,78 @@ fn raw(
     if id == "destroy" {
         return Ok(destroy::process(r, guide, sr, rng));
     }
+    match id {
+        "codecStarve" => return Ok(frames::codec_starve(r, guide, sr, p)),
+        "harmonicSnap" => return Ok(frames::harmonic_snap(r, guide, sr, p)),
+        "sawVocoder" => return Ok(frames::saw_vocoder(r, sr, p)),
+        "jpegSpectrogram" => return Ok(frames::jpeg_spectrogram(r, guide, p)),
+        _ if space::IDS.contains(&id) => {
+            return Ok(space::process(id, &[r], sr, p).remove(0));
+        }
+        _ => {}
+    }
     let l = r.len();
     let mut o = vec![0.0f32; l];
     match id {
+        "rateCrush" => {
+            // Sample and hold, its clock wandering by up to `jitter` of a period.
+            let (divide, jitter) = (n(p, "divide"), n(p, "jitter"));
+            let (mut held, mut phase, mut period) = (0.0f32, 1.0f64, divide);
+            for i in 0..l {
+                phase += 1.0 / period;
+                if phase >= 1.0 {
+                    phase -= 1.0;
+                    held = r[i];
+                    period = divide * (1.0 + jitter * (rng.next() - 0.5));
+                }
+                o[i] = held;
+            }
+        }
+        "slewRubber" => {
+            // The same turn rate at every sample rate.
+            let step = n(p, "slew") * 44100.0 / sr;
+            let mut y = 0.0f64;
+            for i in 0..l {
+                y += (r[i] as f64 - y).clamp(-step, step);
+                o[i] = (r[i] as f64 * (1.0 - n(p, "mix")) + y * n(p, "mix")) as f32;
+            }
+        }
+        "beatRoll" => {
+            o.copy_from_slice(r);
+            let step = (note(s(p, "step")) * 60.0 / n(p, "bpm") * sr)
+                .round()
+                .max(8.0) as usize;
+            for start in (0..l).step_by(step) {
+                if rng.next() >= n(p, "chance") {
+                    continue;
+                }
+                let piece = (step / [2, 4, 8][rng.index(3)]).max(1);
+                for j in 0..step.min(l - start) {
+                    let k = j % piece;
+                    let fade = (k as f64 / 32.0).min(1.0);
+                    let decay = 1.0 - n(p, "decay") * j as f64 / step as f64;
+                    o[start + j] = (r[start + k] as f64 * fade * decay) as f32;
+                }
+            }
+        }
+        "tapeEcho" => {
+            let delay = note(s(p, "time")) * 60.0 / n(p, "bpm") * sr;
+            let wobble = n(p, "wobble");
+            let (feedback, tone, mix) = (n(p, "feedback"), n(p, "tone"), n(p, "mix"));
+            let mut wet = vec![0.0f64; l];
+            let (mut dark, mut drift) = (0.0f64, 0.0f64);
+            for i in 0..l {
+                drift = drift * 0.999 + (rng.next() - 0.5) * 0.3 * wobble;
+                let wow = wobble * 20.0 * sr / 48000.0 * (2.0 * PI * 0.7 * i as f64 / sr).sin();
+                let back = read(&wet, i as f64 - delay - drift - wow);
+                dark = dark * (1.0 - tone) + back * tone;
+                wet[i] = r[i] as f64 + (dark * feedback * 1.6).tanh() / 1.6;
+            }
+            for i in 0..l {
+                let echoes = wet[i] - r[i] as f64;
+                o[i] = (r[i] as f64 * (1.0 - mix * 0.67) + echoes * mix * 1.5) as f32;
+            }
+        }
         "reverse" => {
             o.copy_from_slice(r);
             o.reverse();
