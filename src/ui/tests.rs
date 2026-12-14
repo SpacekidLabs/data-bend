@@ -227,17 +227,21 @@ fn a_processor_is_found_with_p_and_a_few_letters() {
     assert!(a.app.modal.is_none());
 }
 #[test]
-fn the_picked_processor_stays_open_after_bend_and_undo() {
+fn the_processor_closes_after_bend_and_follows_undo_while_open() {
     let mut a = App::with_sound("stays");
     a.app.editor.track.state.selection = Some(1000..20000);
     a.click("Fold");
     a.click("Bend");
     a.settle();
-    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "fold");
+    a.frames(3);
+    assert!(a.app.modal.is_none());
     let bent = a.app.editor.track.state.audio.clone();
+    // Opened again, it follows Undo to the sound under it.
+    a.click("Fold");
     a.key_with(Key::Z, Modifiers::COMMAND);
     a.frames(2);
     let modal = a.app.modal.as_ref().unwrap();
+    assert_eq!(modal.processor.id, "fold");
     assert!(std::sync::Arc::ptr_eq(
         modal.effect.source(),
         &a.app.editor.track.state.audio
@@ -492,11 +496,11 @@ fn the_floating_settings_close_after_bend() {
     a.frames(3);
     assert!(a.app.modal.is_none());
     assert_ne!(a.app.editor.track.state.audio.len(), 0);
-    // The open strip keeps it open, as before.
+    // The open strip closes it too.
     a.click("▲  PROCESSORS");
     a.open_effect("BitCrush");
     a.click("Bend");
     a.settle();
     a.frames(3);
-    assert!(a.app.modal.is_some());
+    assert!(a.app.modal.is_none());
 }

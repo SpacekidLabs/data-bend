@@ -18,7 +18,8 @@ pub struct Strip {
     /// A category, FAVOURITES or RECENT. Empty means the first category.
     pub family: String,
     pub query: String,
-    /// The processor that stays open after Bend, with its settings.
+    /// The open processor with its settings, kept while the sound under it changes
+    /// (Undo, a new selection) until Bend or Escape.
     pub picked: Option<(String, Value)>,
 }
 /// The short names of the four families.
