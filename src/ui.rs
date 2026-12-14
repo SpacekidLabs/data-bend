@@ -1711,57 +1711,6 @@ impl Databend {
             }
         });
     }
-    fn minimap(&mut self, ctx: &egui::Context) {
-        if self.editor.track.state.audio.is_empty() {
-            return;
-        }
-        egui::TopBottomPanel::bottom("minimap")
-            .exact_height(48.0)
-            .frame(egui::Frame::new().fill(Color32::from_rgb(9, 9, 11)))
-            .show(ctx, |ui| {
-                let (rect, response) =
-                    ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-                let t = &mut self.editor.track;
-                let a = t.state.audio.clone();
-                let zoom = t.zoom;
-                self.cache.update(&a);
-                draw_wave(
-                    ui.painter(),
-                    rect,
-                    &a,
-                    &self.cache,
-                    [0.0, 1.0],
-                    AMBER.gamma_multiply(0.45),
-                );
-                let selected = Rect::from_min_max(
-                    Pos2::new(rect.left() + zoom[0] as f32 * rect.width(), rect.top()),
-                    Pos2::new(rect.left() + zoom[1] as f32 * rect.width(), rect.bottom()),
-                );
-                ui.painter().rect_filled(
-                    selected,
-                    0,
-                    Color32::from_rgba_unmultiplied(245, 158, 11, 18),
-                );
-                ui.painter().rect_stroke(
-                    selected,
-                    0,
-                    Stroke::new(1.0, AMBER.gamma_multiply(0.7)),
-                    egui::StrokeKind::Inside,
-                );
-                if (response.clicked() || response.dragged())
-                    && !self.busy()
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    let width = zoom[1] - zoom[0];
-                    let start = (((pos.x - rect.left()) / rect.width()) as f64 - width / 2.0)
-                        .clamp(0.0, 1.0 - width);
-                    self.editor.track.zoom = [start, start + width];
-                }
-                if response.double_clicked() {
-                    self.editor.track.zoom = [0.0, 1.0];
-                }
-            });
-    }
     fn slice_toolbar(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
         let t = &self.editor.track;
         if !t.slices || t.selected_slice().is_none() || self.dialog() {
@@ -1773,7 +1722,7 @@ impl Databend {
         egui::Area::new(egui::Id::new("slice-toolbar"))
             .anchor(
                 Align2::CENTER_BOTTOM,
-                Vec2::new(0.0, -(strip::HEIGHT + 76.0)),
+                Vec2::new(0.0, -(strip::HEIGHT + 28.0)),
             )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -1925,7 +1874,6 @@ impl Databend {
         self.remember_window(ctx);
         crate::window_chrome::show(ctx, &self.editor.track.state.name);
         self.header(ctx, frame);
-        self.minimap(ctx);
         self.strip(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG))
@@ -1967,7 +1915,7 @@ impl Databend {
             egui::Area::new(egui::Id::new("progress"))
                 .anchor(
                     Align2::CENTER_BOTTOM,
-                    Vec2::new(0.0, -(strip::HEIGHT + 110.0)),
+                    Vec2::new(0.0, -(strip::HEIGHT + 62.0)),
                 )
                 .order(egui::Order::Tooltip)
                 .show(ctx, |ui| {
