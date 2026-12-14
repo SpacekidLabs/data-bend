@@ -867,7 +867,7 @@ impl Databend {
                         "SLICES" => response.on_hover_text("Slice at the transients (T)"),
                         _ => response.on_hover_text("Export a WAV or a slice kit"),
                     };
-                    if response.clicked() && name != "EXPORT" && on != (name == "EDIT") {
+                    if response.clicked() && name != "EXPORT" && !on {
                         self.toggle_slices(ctx);
                     }
                     if name == "EXPORT" {

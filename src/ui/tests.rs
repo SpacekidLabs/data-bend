@@ -433,3 +433,17 @@ fn any_dropped_file_opens_as_sound_and_the_preview_follows_the_format() {
     assert_eq!(a.app.editor.sample_rate(), 22050);
     let _ = std::fs::remove_dir_all(a.app.data_dir.clone());
 }
+#[test]
+fn the_edit_and_slices_tabs_switch_mode() {
+    let mut a = App::with_sound("tabs");
+    a.click("SLICES");
+    a.settle();
+    assert!(a.app.editor.track.slices);
+    // Clicking the tab that is on changes nothing.
+    a.click("SLICES");
+    a.settle();
+    assert!(a.app.editor.track.slices);
+    a.click("EDIT");
+    a.settle();
+    assert!(!a.app.editor.track.slices);
+}
