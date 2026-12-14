@@ -56,7 +56,7 @@ Stereo files stay stereo (a file with more channels gives its first two) and mon
 
 A file keeps its own sample rate (8 to 384 kHz) through editing and export; only playback converts to the output device's rate. Rates outside that range are converted to a multiple or fraction with a band-limited filter.
 
-The strip under the waveform holds the processors: the families on the left (Degrade, Time, Spectral, Wavelet, Favourites and the last eight used), the processors of one family in the middle, and the open processor's settings on the right. The waveform stays in view and selectable while a processor is open, and the processor closes after Bend. Search finds a processor by a few letters; Enter opens the first. The star on a processor makes it a favourite. Escape closes the processor.
+The strip under the waveform holds the processors: the families on the left (Degrade, Time, Spectral, Wavelet, Favourites and the last eight used), the processors of one family in the middle, and the open processor's settings on the right. The waveform stays in view and selectable while a processor is open, and the processor closes after Bend. Enter bends from anywhere while a processor is open (in the P list it picks). Search finds a processor by a few letters; Enter opens the first. The star on a processor makes it a favourite. Escape closes the processor.
 
 P opens the list of all processors in a window, as before the strip, with search and the arrow keys; Escape closes it. ▼ next to FAMILY folds the strip down to one line, and ▲ PROCESSORS brings it back; DATABEND remembers which. With the strip folded, an open processor's settings float above that line and close after Bend too.
 

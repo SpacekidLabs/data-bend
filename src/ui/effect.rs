@@ -345,7 +345,7 @@ impl Databend {
                                 .fill(AMBER)
                                 .min_size(Vec2::new(96.0, 30.0)),
                             )
-                            .on_hover_text("Bend the selection with these settings")
+                            .on_hover_text("Bend the selection with these settings (Enter)")
                             .clicked()
                         {
                             commit = true;
@@ -421,7 +421,7 @@ impl Databend {
             }
         }
     }
-    fn commit(&mut self, modal: Modal, ctx: &egui::Context) {
+    pub(super) fn commit(&mut self, modal: Modal, ctx: &egui::Context) {
         self.stop();
         // The processor closes after Bend.
         self.strip.picked = None;

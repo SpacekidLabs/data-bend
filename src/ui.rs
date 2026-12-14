@@ -1115,6 +1115,10 @@ impl Databend {
                     action = Some(tag);
                 }
             }
+            // Enter bends; the P list keeps it for picking.
+            if !self.fx.open && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                action = Some("bend");
+            }
         });
         if action == Some("escape") {
             if self.fx.open {
@@ -1164,6 +1168,11 @@ impl Databend {
         match action {
             Some("play") => self.play(),
             Some("fx") => self.fx.toggle(),
+            Some("bend") => {
+                if let Some(modal) = self.modal.take() {
+                    self.commit(modal, ctx);
+                }
+            }
             Some("load") => self.open_file(ctx),
             Some("raw") => self.pick_raw(ctx),
             Some("export") => self.export(ctx),

@@ -504,3 +504,28 @@ fn the_floating_settings_close_after_bend() {
     a.frames(3);
     assert!(a.app.modal.is_none());
 }
+#[test]
+fn enter_bends_from_anywhere() {
+    let mut a = App::with_sound("enter");
+    let before = a.app.editor.track.state.audio.clone();
+    a.open_effect("BitCrush");
+    assert!(a.app.modal.is_some());
+    // Wherever the pointer last was, even on the waveform.
+    a.click_at(Pos2::new(700.0, 300.0));
+    a.key(Key::Enter);
+    a.settle();
+    a.frames(3);
+    assert!(a.app.modal.is_none());
+    assert_ne!(a.app.editor.track.state.audio, before);
+    // With nothing open, Enter does nothing.
+    let after = a.app.editor.track.state.audio.clone();
+    a.key(Key::Enter);
+    a.settle();
+    assert_eq!(a.app.editor.track.state.audio, after);
+    // In the P list, Enter still picks.
+    a.key(Key::P);
+    a.write("rate cr");
+    a.key(Key::Enter);
+    assert_eq!(a.app.modal.as_ref().unwrap().processor.id, "rateCrush");
+    assert_eq!(a.app.editor.track.state.audio, after);
+}
