@@ -2,7 +2,14 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2, ViewportCommand,
 };
 
+/// Windows uses its native title bar: eframe/winit with `decorations = false` shifts clicks
+/// below the cursor (egui#7108) and loses native edge resizing and Aero Snap.
+pub const CUSTOM: bool = !cfg!(target_os = "windows");
 pub const HEIGHT: f32 = 32.0;
+
+pub fn bar_height() -> f32 {
+    if CUSTOM { HEIGHT } else { 0.0 }
+}
 const BACKGROUND: Color32 = Color32::from_rgb(12, 12, 16);
 const BORDER: Color32 = Color32::from_rgb(36, 36, 44);
 const MUTED: Color32 = Color32::from_rgb(140, 142, 154);
@@ -39,6 +46,27 @@ pub fn show(ctx: &egui::Context, track_name: &str) {
     });
     if let Some(command) = command {
         ctx.send_viewport_cmd(command);
+    }
+    if !CUSTOM {
+        let title = format!("DATABEND — {track_name}");
+        let id = egui::Id::new("native-window-title");
+        let (first, changed) = ctx.data_mut(|d| {
+            let prev = d.get_temp_mut_or_default::<String>(id);
+            let first = prev.is_empty();
+            if *prev != title {
+                *prev = title.clone();
+                (first, true)
+            } else {
+                (first, false)
+            }
+        });
+        if first {
+            ctx.send_viewport_cmd(ViewportCommand::SetTheme(egui::SystemTheme::Dark));
+        }
+        if changed {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title));
+        }
+        return;
     }
     egui::TopBottomPanel::top("custom-window-bar")
         .exact_height(HEIGHT)

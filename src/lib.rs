@@ -13,6 +13,6 @@ pub mod sound;
 pub mod ui;
 pub mod wav;
 #[cfg(feature = "desktop")]
-mod window_chrome;
+pub mod window_chrome;
 #[cfg(feature = "desktop")]
 pub mod window_state;

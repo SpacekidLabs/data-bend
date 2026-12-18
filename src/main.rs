@@ -12,7 +12,7 @@ fn main() -> eframe::Result {
         .with_title("DATABEND - Experimental Audio Glitch & Wavelet Bender")
         .with_inner_size(window.size)
         .with_min_inner_size(window_state::MIN_SIZE)
-        .with_decorations(false)
+        .with_decorations(!databend::window_chrome::CUSTOM)
         .with_resizable(true)
         .with_maximized(window.maximized)
         .with_fullscreen(window.fullscreen);

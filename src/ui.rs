@@ -362,9 +362,10 @@ impl Databend {
         let before = self.window.clone();
         ctx.input(|i| {
             let v = i.viewport();
-            if let Some(r) = v.outer_rect {
+            if let Some(outer) = v.outer_rect {
+                let size = v.inner_rect.unwrap_or(outer).size();
                 self.window.observe(
-                    [r.left(), r.top(), r.width(), r.height()],
+                    [outer.left(), outer.top(), size.x, size.y],
                     v.maximized.unwrap_or(false),
                     v.fullscreen.unwrap_or(false),
                 );
@@ -1998,7 +1999,7 @@ fn spacekidlabs(p: &egui::Painter, at: Pos2) {
 fn shade(ctx: &egui::Context, id: &str) {
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new(id)));
     let mut rect = ctx.screen_rect();
-    rect.min.y += crate::window_chrome::HEIGHT;
+    rect.min.y += crate::window_chrome::bar_height();
     p.rect_filled(rect, 0, Color32::from_black_alpha(205));
 }
 fn draw_grid(p: &egui::Painter, r: Rect) {
